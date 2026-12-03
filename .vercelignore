@@ -1,0 +1,11 @@
+.env*
+!.env.example
+.jjs-demo/
+.next-dev/
+.next-test/
+.next-build/
+test-results/
+playwright-report/
+*.tsbuildinfo
+supabase/.branches/
+supabase/.temp/
