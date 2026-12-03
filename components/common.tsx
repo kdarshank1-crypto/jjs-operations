@@ -27,7 +27,7 @@ export function PhotoEvidence({ photos }: { photos: Photo[] }) {
   return <div className="evidence">
     {photos.map(photo => <figure key={photo.id}>
       {photo.expired ? <div className="expired"><ImageOff size={21} />{expiredMessage}</div>
-        : <Image unoptimized src={"/api/operations/photo/" + photo.id} width={640} height={360} alt={photo.kind + " evidence"} />}
+        : <Image unoptimized src={photo.data ?? (photo.sample ? "/brand/" + (photo.sample === "before" ? "lobby.webp" : "atrium.webp") : "/api/operations/photo/" + photo.id)} width={640} height={360} alt={photo.kind + " evidence"} />}
       <figcaption><strong>{photo.kind} photo</strong><span>{prettyDate(photo.captured)} · {localTime(photo.captured)} MYT</span></figcaption>
     </figure>)}
   </div>;

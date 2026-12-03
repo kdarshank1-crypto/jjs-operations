@@ -4,7 +4,7 @@ The local demo needs Node.js and npm. The production connection preview addition
 
 ## Supabase database and authentication
 
-1. Copy `.env.example` to `.env.local`. Set `JJS_DEMO_MODE=false` for local integration checks. In deployment builds the demo is always disabled.
+1. Copy `.env.example` to `.env.local`. Set `JJS_DEMO_MODE=false` for local integration checks. The local server demo API is disabled in deployment builds.
 2. Create or link a staging Supabase project with the CLI. Apply migrations using `supabase db push`. For local Supabase, run `supabase start` and `supabase db reset` to apply migrations and optional fictional fixtures. Skip the fictional seed for a live database.
 3. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Set `SUPABASE_SERVICE_ROLE_KEY` as a private server environment variable. Set `JJS_APP_ORIGIN` to the exact browser origin, including scheme and port where applicable, without a trailing slash.
 4. In Supabase Auth, disable self-service signups. Create users administratively and insert their UUIDs in `profiles` with `admin`, `worker`, or `client` and an active flag. Link worker accounts through `employees.profile_id`. Link client accounts in `client_users`. Configure Auth password policy, email delivery, site URL and redirect allowlist.
@@ -27,6 +27,8 @@ The migrations create the private `jjs-evidence` bucket with a 2 MB JPEG limit. 
 On Android, use the supported browser's install or Add to Home screen command. On iPhone, open the site in Safari, tap Share, then Add to Home Screen. Launch the saved app before enabling push. Home Screen web push is supported on iOS and iPadOS 16.4 and later. Device support and settings affect delivery. [WebKit Home Screen Web Push](https://webkit.org/blog/13878/)
 
 ## Server scheduling and Vercel
+
+For the hosted demonstration, set `JJS_HOSTED_DEMO=enabled` in Vercel and redeploy. The three demo roles share fictional records within the same browser. The browser saves changes and camera evidence in IndexedDB, while the selected role survives a reload in the same tab. The demo is disabled whenever a Supabase URL is configured. Use sample photos and fictional information during the presentation.
 
 Build using `npm run build` and use the Next.js preset on a private staging deployment. Create a random server-side `CRON_SECRET` with at least 32 characters. Use a scheduler that sends `Authorization: Bearer <CRON_SECRET>` on HTTPS GET requests.
 

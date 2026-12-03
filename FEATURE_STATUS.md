@@ -3,6 +3,7 @@
 | Area | Current status |
 | --- | --- |
 | Local Admin, Worker, Client portals | Interactive, shared local workspace. Server-enforced access, scoped evidence, demo role switching, password sign-in, logout, persistent data and reset. |
+| Hosted presentation | All three demo portals, browser-local sample data and evidence, role switching and reset. Changes persist in the same browser and do not sync across devices. |
 | Operations and roster | Employee, client, contract, property, category and cleaning-area forms. Building and floor are part of cleaning area details in the demo. Multi-session recurrence, task generation, one-time work, reassignment, cancellation, daily/weekly/calendar filtering and future schedule edits. |
 | Evidence and reviews | Browser camera preview and capture, JPEG compression, before-photo persistence, after-photo upload progress, retry, hash checks, timestamps, approval, rejection, corrective resubmission and verified client visibility. Illustrative evidence is a demo option. |
 | Complaints | Site and area filtering, optional camera evidence, task association, internal notes, reassignment, correction tasks, verification and client status timeline. |

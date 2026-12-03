@@ -1,4 +1,5 @@
-import { createHash } from "node:crypto";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
 import { addDays, dateKey, expiry, instant, isOpen, openComplaint, type Capture, type Complaint, type DB, type Notice, type Photo, type PhotoKind, type Schedule, type Session, type Task, type TaskStatus, type View } from "./model";
 import { makeTask } from "./seed";
 
@@ -74,17 +75,22 @@ export function tick(db: DB) {
 export function taskBySession(db: DB, session: Session, taskId: string) {
   return requireRecord(db.tasks.find(task => task.id === taskId && (session.role === "admin" || (session.role === "worker" ? task.employeeId === session.id : propertyClient(db, task.propertyId) === session.id))));
 }
+function decodePhoto(base64?: string) {
+  if (!base64) return;
+  try { return Uint8Array.from(atob(base64), character => character.charCodeAt(0)); }
+  catch { return; }
+}
 export function makePhoto(db: DB, capture: Capture, kind: PhotoKind, parent: string): Photo {
   const sample = capture.data === "sample:before" ? "before" : capture.data === "sample:after" ? "after" : undefined;
   if (sample && (kind === "Complaint" || sample !== kind.toLowerCase())) throw new OperationError("Choose evidence for the correct photo step.");
   const base64 = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(capture.data)?.[1];
-  const file = base64 ? Buffer.from(base64, "base64") : undefined;
+  const file = decodePhoto(base64);
   if (!sample && (!file || file.length < 4 || file.length > 2_000_000 || file[0] !== 0xff || file[1] !== 0xd8 || file[2] !== 0xff || file.at(-2) !== 0xff || file.at(-1) !== 0xd9)) throw new OperationError("Capture a valid JPEG under 2 MB.");
   const photoId = id();
   const captured = sample ? db.now : new Date(capture.captured).toISOString();
   const retentionStart = sample ? db.now : new Date().toISOString();
   return { id: photoId, kind, captured, uploaded: sample ? db.now : retentionStart, expires: expiry(retentionStart), bytes: file?.length ?? 78000,
-    hash: file ? createHash("sha256").update(file).digest("hex") : sample + "-" + photoId,
+    hash: file ? bytesToHex(sha256(file)) : sample + "-" + photoId,
     path: parent + "/" + photoId + ".jpg", data: file ? capture.data : undefined, sample };
 }
 export function photoEntries(db: DB) {
@@ -105,7 +111,7 @@ export function cleanup(db: DB) {
   }
   db.cleanup.unshift({ at: db.now, count: eligible.length, held: due.length - eligible.length });
 }
-export function scopedView(db: DB, session: Session): View {
+export function scopedView(db: DB, session: Session, includeLocalEvidence = false): View {
   const admin = session.role === "admin";
   const worker = session.role === "worker";
   const tasks = db.tasks.filter(task => admin || (worker ? task.employeeId === session.id : propertyClient(db, task.propertyId) === session.id));
@@ -114,8 +120,8 @@ export function scopedView(db: DB, session: Session): View {
   const contracts = db.contracts.filter(c => admin || (!worker && c.clientId === session.id));
   const taskIds = new Set(tasks.map(task => task.id));
   const publicPhoto = ({ data, sample, hash, path, ...photo }: Photo) => {
-    void [data, sample, hash, path];
-    return { ...photo, hash: "", path: "" };
+    void [hash, path];
+    return { ...photo, hash: "", path: "", ...(includeLocalEvidence && !photo.expired ? { data, sample } : {}) };
   };
   const storage = admin ? photoEntries(db) : [];
   return {

@@ -5,6 +5,7 @@
 .next-test/
 .next-build/
 test-results/
+test-results-hosted/
 playwright-report/
 *.tsbuildinfo
 supabase/.branches/

@@ -42,7 +42,7 @@ function Dialog({ title, children, close }: { title: string; children: ReactNode
     <div className="dialog-inner"><div className="spread dialog-title"><h2 id="dialog-title">{title}</h2><Button variant="ghost" size="icon" aria-label="Close dialog" onClick={close}><X size={21}/></Button></div>{children}</div>
   </dialog>;
 }
-function Login({ demo, busy, error, signIn }: { demo: boolean; busy: boolean; error: string; signIn: (body: unknown) => void }) {
+function Login({ demo, hostedDemo, busy, error, signIn }: { demo: boolean; hostedDemo: boolean; busy: boolean; error: string; signIn: (body: unknown) => void }) {
   return <div className="login">
     <aside className="login-visual">
       <div className="visual-top"><Brand dark/><div className="visual-rule"/></div>
@@ -52,24 +52,25 @@ function Login({ demo, busy, error, signIn }: { demo: boolean; busy: boolean; er
     </aside>
     <main className="login-main">
       <div className="login-content">
-        <div className="login-intro"><span className="eyebrow">OPERATIONS WORKSPACE</span><h2>Welcome to JJS Operations</h2><p>Sign in with the account provided by your administrator.</p></div>
-        <form className="stack login-form" onSubmit={(event: FormEvent<HTMLFormElement>) => {
+        <div className="login-intro"><span className="eyebrow">{hostedDemo ? "INTERACTIVE DEMO" : "OPERATIONS WORKSPACE"}</span><h2>Welcome to JJS Operations</h2><p>{hostedDemo ? "Choose a portal to try the cleaning workflows with sample records." : "Sign in with the account provided by your administrator."}</p></div>
+        {!hostedDemo && <form className="stack login-form" onSubmit={(event: FormEvent<HTMLFormElement>) => {
           event.preventDefault(); signIn(Object.fromEntries(new FormData(event.currentTarget)));
         }}>
           <Field label="Work email"><input name="email" type="email" autoComplete="username" placeholder="you@company.com" required maxLength={160}/></Field>
           <Field label="Password"><input type="password" name="password" autoComplete="current-password" placeholder="Enter your password" required maxLength={128}/></Field>
           {error && <p className="error" role="alert">{error}</p>}
           <Button type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</Button>
-        </form>
+        </form>}
+        {hostedDemo && error && <p className="error" role="alert">{error}</p>}
         {demo && <section className="login-demo">
           <div className="login-divider"><span/> <strong>Demo access</strong> <span/></div>
-          <p>Explore the same fictional operation from three roles.</p>
+          <p>{hostedDemo ? "No account needed. Your changes stay in this browser." : "Explore the same fictional operation from three roles."}</p>
           <div className="demo-options">{roleList.map(role => {
             const Icon = roleIcons[role];
             return <button className="demo-option" key={role} disabled={busy} onClick={() => signIn({ role })}><span className="demo-icon"><Icon size={19}/></span><span><strong>Explore {roleLabels[role].replace("portal", "Portal")}</strong><small>{roleDescriptions[role]}</small></span></button>;
           })}</div>
         </section>}
-        <footer className="login-footer"><Shield size={15}/> Access is managed by your JJS administrator.</footer>
+        <footer className="login-footer"><Shield size={15}/> {hostedDemo ? "Use sample photos and fictional information for the walkthrough." : "Access is managed by your JJS administrator."}</footer>
       </div>
     </main>
   </div>;
@@ -88,7 +89,7 @@ function requestUpload(path: string, body: unknown, progress: (value: number) =>
   });
 }
 
-export function Portal({ demo }: { demo: boolean }) {
+export function Portal({ demo, hostedDemo }: { demo: boolean; hostedDemo: boolean }) {
   const [view, setView] = useState<View>();
   const [connected, setConnected] = useState<Session>();
   const [loading, setLoading] = useState(true);
@@ -108,7 +109,13 @@ export function Portal({ demo }: { demo: boolean }) {
     const sync = () => setLocation(currentLocation());
     sync();
     window.addEventListener("popstate", sync);
-    if (demo) {
+    if (hostedDemo) {
+      import("@/lib/hosted-demo").then(module => module.loadHostedDemo()).then(data => {
+        if (!controller.signal.aborted) setView(data);
+      }).catch(() => {
+        if (!controller.signal.aborted) setError("Turn on browser storage and reload to open the demo.");
+      }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    } else if (demo) {
       fetch("/api/operations/state", { cache: "no-store", signal: controller.signal }).then(async response => {
         if (response.ok) setView(await response.json());
         else if (response.status !== 401) setError("The workspace could not be loaded. Try signing in again.");
@@ -126,7 +133,7 @@ export function Portal({ demo }: { demo: boolean }) {
       window.removeEventListener("popstate", sync);
       window.removeEventListener("beforeinstallprompt", install);
     };
-  }, [demo]);
+  }, [demo, hostedDemo]);
   useEffect(() => {
     if (!notice) return;
     const timer = window.setTimeout(() => setNotice(""), 4000);
@@ -153,24 +160,25 @@ export function Portal({ demo }: { demo: boolean }) {
     pending.current = true;
     setError(""); setNotice(""); setBusy(true);
     try {
-      const path = "/api/operations/" + name;
-      const response = progress ? await requestUpload(path, body, progress) : await fetch(path, {
-        method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-      }).then(async response => ({ status: response.status, data: await response.json() }));
-      if (response.status >= 400) {
-        if (response.status === 401 && name !== "session") setView(undefined);
-        throw new Error(response.data?.error || "The request could not be saved. Try again.");
+      if (hostedDemo) {
+        const { performHostedDemo } = await import("@/lib/hosted-demo");
+        setView(await performHostedDemo(name, body));
+      } else {
+        const path = "/api/operations/" + name;
+        const response = progress ? await requestUpload(path, body, progress) : await fetch(path, {
+          method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+        }).then(async response => ({ status: response.status, data: await response.json() }));
+        if (response.status >= 400) throw Object.assign(new Error(response.data?.error || "The request could not be saved. Try again."), { status: response.status });
+        setView(name === "session" && (body as { logout?: boolean }).logout ? undefined : response.data);
       }
-      const sessionForm = body as { logout?: boolean };
-      if (name === "session" && sessionForm.logout) setView(undefined);
-      else setView(response.data);
       if (name !== "session" && name !== "read") setNotice(name === "reset" ? "Demo data reset" : name === "cleanup" ? "Cleanup simulation completed" : name === "submit" ? "Cleaning evidence submitted" : name === "complaint" ? "Complaint submitted" : "Changes saved");
       return true;
     } catch (exception) {
+      if (name !== "session" && (exception as { status?: number })?.status === 401) setView(undefined);
       setError(exception instanceof Error ? exception.message : "The server could not be reached.");
       return false;
     } finally { pending.current = false; setBusy(false); }
-  }, []);
+  }, [hostedDemo]);
   async function signIn(body: unknown, keepView = false) {
     if (!demo) {
       setBusy(true);
@@ -198,7 +206,7 @@ export function Portal({ demo }: { demo: boolean }) {
     if (!response.ok) throw new Error("Sign-out could not be completed.");
     setConnected(undefined);
   }}/>;
-  if (!view) return <Login demo={demo} error={error} busy={busy} signIn={body => { void signIn(body, !("role" in (body as object)) && currentLocation().page === "notifications"); }}/>;
+  if (!view) return <Login demo={demo} hostedDemo={hostedDemo} error={error} busy={busy} signIn={body => { void signIn(body, !("role" in (body as object)) && currentLocation().page === "notifications"); }}/>;
   const { session } = view;
   const groups = sections[session.role];
   const allNav = groups.flatMap(group => group.items);

@@ -10,6 +10,7 @@ node_modules
 next-env.d.ts
 *.tsbuildinfo
 test-results
+test-results-hosted
 playwright-report
 supabase/.branches
 supabase/.temp

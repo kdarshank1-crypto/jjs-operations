@@ -1,6 +1,6 @@
 # Demonstration guide
 
-Open [JJS Operations](http://127.0.0.1:3000) and choose a portal on the login page. The **Demo mode** label and header role selector identify the shared fictional workspace. Admin Settings can reset the demo. Use the upper navigation in the admin and client portals and the bottom navigation on the worker's mobile view.
+Open the [hosted demo](https://jjs-operations.vercel.app) or run [JJS Operations locally](http://127.0.0.1:3000) and choose a portal. The **Demo mode** label and header role selector identify the shared fictional workspace. In the hosted demo, changes stay in the current browser. Use **Admin → Settings → Reset demo data** or a fresh private window to start over. Use the upper navigation in the admin and client portals and the bottom navigation on the worker's mobile view.
 
 ## Show a full cleaning cycle
 

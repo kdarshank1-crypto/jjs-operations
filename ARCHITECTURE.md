@@ -16,7 +16,7 @@ Admin, worker and client portals
 
 The demo session uses an opaque eight-hour cookie with HttpOnly and SameSite Strict. The server stores a hash of the token and revokes it on logout or role switch. The browser receives records scoped by account on each state response. Privileged actions perform separate authorization checks. A worker can access their assignments and submissions. A client receives only its properties, sanitized tasks and verified task evidence. Evidence uses an authenticated route and private no-store responses. The service worker caches a public offline page and the logo.
 
-Local demo access is limited to loopback under Next.js development mode. The local role chooser and demo passwords are disabled in production builds. A production integration uses the authenticated user's role and membership from PostgreSQL. A future supervisor role is reserved in the schema.
+The server demo is limited to loopback under Next.js development mode. The hosted presentation mode is enabled separately and requires a deployment without a Supabase URL. It runs the same domain rules in the browser, stores each browser's workspace in IndexedDB and keeps the selected fictional role in session storage. Its role selector grants access only to that browser's sample data. Production authentication uses the signed-in user's role and membership from PostgreSQL. A future supervisor role is reserved in the schema.
 
 ## Recurrence and task history
 
