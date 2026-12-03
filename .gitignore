@@ -1,0 +1,15 @@
+node_modules
+.next
+.next-dev
+.next-test
+.next-build
+.vercel
+.jjs-demo
+.env*
+!.env.example
+next-env.d.ts
+*.tsbuildinfo
+test-results
+playwright-report
+supabase/.branches
+supabase/.temp
