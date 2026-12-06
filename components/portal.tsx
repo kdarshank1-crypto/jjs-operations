@@ -2,29 +2,32 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Image from "next/image";
-import { Bell, Building2, CalendarDays, CircleHelp, ClipboardCheck, ClipboardList, Clock3, FileText, HardHat, LayoutDashboard, ListFilter, LogOut, Menu, MessageSquareWarning, Settings2, Shield, UsersRound, X, type LucideIcon } from "lucide-react";
+import { Bell, Building2, CalendarDays, CircleHelp, ClipboardCheck, ClipboardList, Clock3, FileText, HardHat, House, LayoutDashboard, ListFilter, LogOut, Menu, MessageSquareWarning, Settings2, Shield, UserRound, UsersRound, X, type LucideIcon } from "lucide-react";
 import { dateKey, type Role, type Session, type View } from "@/lib/model";
 import { Brand, Empty, Field, type ActionFn } from "./common";
 import { Dashboard } from "./dashboard";
 import { names, Records, RecordDetail, ResourceEditor, Roster, Tasks, type Editor } from "./records";
-import { TaskDetail } from "./task-detail";
+import { TaskDetail, WorkerTaskDetail } from "./task-detail";
+import { readyJobs, WorkerHome, WorkerJobs, WorkerProfile, WorkerSchedule } from "./worker-pages";
 import { ComplaintDetail, ComplaintForm, Complaints } from "./complaints";
 import { Attendance, Notifications, Profile, Reports, Settings } from "./support";
 import { ConnectedAccount } from "./connected-account";
+import { Replacements } from "./replacements";
 import { Button } from "./ui/button";
 
-const roleLabels = { admin: "Admin portal", worker: "Worker portal", client: "Client portal" };
-const roleDescriptions = { admin: "Manage sites, schedules and approvals", worker: "View duties and submit cleaning evidence", client: "Track cleaning and report issues" };
-const roleIcons = { admin: Shield, worker: HardHat, client: Building2 };
-const roleList = ["admin", "worker", "client"] as const;
+const roleLabels = { admin: "Admin portal", supervisor: "Supervisor portal", worker: "Worker portal", client: "Client portal" };
+const roleDescriptions = { admin: "Manage employees, sites and schedules", supervisor: "Inspect cleaning and arrange cover", worker: "View duties and submit cleaning evidence", client: "Track cleaning and report issues" };
+const roleIcons = { admin: Shield, supervisor: ClipboardCheck, worker: HardHat, client: Building2 };
+const roleList = ["admin", "supervisor", "worker", "client"] as const;
 type Nav = { id: string; label: string; icon: LucideIcon };
 const sections: Record<Role, { label: string; items: Nav[] }[]> = {
   admin: [
-    { label: "Workspace", items: [{ id: "home", label: "Overview", icon: LayoutDashboard }, { id: "schedule", label: "Duty roster", icon: CalendarDays }, { id: "tasks", label: "Cleaning tasks", icon: ClipboardList }, { id: "approvals", label: "Approvals", icon: ClipboardCheck }, { id: "complaints", label: "Complaints", icon: MessageSquareWarning }] },
-    { label: "Management", items: [{ id: "properties", label: "Properties", icon: Building2 }, { id: "areas", label: "Cleaning areas", icon: ListFilter }, { id: "employees", label: "Employees", icon: UsersRound }, { id: "clients", label: "Clients", icon: UsersRound }, { id: "contracts", label: "Contracts", icon: FileText }, { id: "categories", label: "Categories", icon: ListFilter }] },
+    { label: "Workspace", items: [{ id: "home", label: "Overview", icon: LayoutDashboard }, { id: "schedule", label: "Duty roster", icon: CalendarDays }, { id: "tasks", label: "Cleaning tasks", icon: ClipboardList }, { id: "replacements", label: "Replacements", icon: UsersRound }, { id: "complaints", label: "Complaints", icon: MessageSquareWarning }] },
+    { label: "Management", items: [{ id: "properties", label: "Properties", icon: Building2 }, { id: "areas", label: "Cleaning areas", icon: ListFilter }, { id: "employees", label: "Master employee list", icon: UsersRound }, { id: "clients", label: "Clients", icon: UsersRound }, { id: "contracts", label: "Contracts", icon: FileText }, { id: "categories", label: "Categories", icon: ListFilter }] },
     { label: "Tools", items: [{ id: "notifications", label: "Notifications", icon: Bell }, { id: "reports", label: "Reports", icon: FileText }, { id: "attendance", label: "Attendance", icon: Clock3 }, { id: "settings", label: "Settings", icon: Settings2 }] },
   ],
-  worker: [{ label: "My workspace", items: [{ id: "home", label: "Home", icon: LayoutDashboard }, { id: "tasks", label: "My tasks", icon: ClipboardList }, { id: "schedule", label: "Schedule", icon: CalendarDays }, { id: "notifications", label: "Notifications", icon: Bell }, { id: "profile", label: "Profile", icon: CircleHelp }] }],
+  supervisor: [{ label: "Site operations", items: [{ id: "home", label: "Overview", icon: LayoutDashboard }, { id: "tasks", label: "Cleaning tasks", icon: ClipboardList }, { id: "schedule", label: "Duty roster", icon: CalendarDays }, { id: "replacements", label: "Replacements", icon: UsersRound }, { id: "complaints", label: "Complaints", icon: MessageSquareWarning }, { id: "notifications", label: "Notifications", icon: Bell }] }],
+  worker: [{ label: "My workspace", items: [{ id: "home", label: "Home", icon: House }, { id: "tasks", label: "Jobs", icon: ClipboardList }, { id: "schedule", label: "Schedule", icon: CalendarDays }, { id: "notifications", label: "Alerts", icon: Bell }, { id: "profile", label: "Me", icon: UserRound }] }],
   client: [{ label: "My workspace", items: [{ id: "home", label: "Overview", icon: LayoutDashboard }, { id: "tasks", label: "Cleaning tasks", icon: ClipboardList }, { id: "complaints", label: "Complaints", icon: MessageSquareWarning }, { id: "notifications", label: "Notifications", icon: Bell }, { id: "profile", label: "Profile", icon: CircleHelp }] }],
 };
 const records = { properties: "property", employees: "employee", clients: "client", contracts: "contract", areas: "area", categories: "category" } as const;
@@ -64,7 +67,7 @@ function Login({ demo, hostedDemo, busy, error, signIn }: { demo: boolean; hoste
         {hostedDemo && error && <p className="error" role="alert">{error}</p>}
         {demo && <section className="login-demo">
           <div className="login-divider"><span/> <strong>Demo access</strong> <span/></div>
-          <p>{hostedDemo ? "No account needed. Your changes stay in this browser." : "Explore the same fictional operation from three roles."}</p>
+          <p>{hostedDemo ? "No account needed. Your changes stay in this browser." : "Explore the same fictional operation from four roles."}</p>
           <div className="demo-options">{roleList.map(role => {
             const Icon = roleIcons[role];
             return <button className="demo-option" key={role} disabled={busy} onClick={() => signIn({ role })}><span className="demo-icon"><Icon size={19}/></span><span><strong>Explore {roleLabels[role].replace("portal", "Portal")}</strong><small>{roleDescriptions[role]}</small></span></button>;
@@ -171,7 +174,7 @@ export function Portal({ demo, hostedDemo }: { demo: boolean; hostedDemo: boolea
         if (response.status >= 400) throw Object.assign(new Error(response.data?.error || "The request could not be saved. Try again."), { status: response.status });
         setView(name === "session" && (body as { logout?: boolean }).logout ? undefined : response.data);
       }
-      if (name !== "session" && name !== "read") setNotice(name === "reset" ? "Demo data reset" : name === "cleanup" ? "Cleanup simulation completed" : name === "submit" ? "Cleaning evidence submitted" : name === "complaint" ? "Complaint submitted" : "Changes saved");
+      if (name !== "session" && name !== "read") setNotice(name === "reset" ? "Demo data reset" : name === "cleanup" ? "Cleanup simulation completed" : name === "submit" ? "Duty completed" : name === "complaint" ? "Complaint submitted" : "Changes saved");
       return true;
     } catch (exception) {
       if (name !== "session" && (exception as { status?: number })?.status === 401) setView(undefined);
@@ -194,6 +197,7 @@ export function Portal({ demo, hostedDemo }: { demo: boolean; hostedDemo: boolea
     }
     if (await action("session", body)) {
       if (!keepView) navigate({ page: "home" });
+      if ((body as { role?: Role }).role === "worker") window.scrollTo({ top: 0, behavior: "instant" });
       setDay(""); setProperty(""); setEditor(undefined); setShowComplaint(false); setConfirmReset(false);
     }
   }
@@ -211,27 +215,35 @@ export function Portal({ demo, hostedDemo }: { demo: boolean; hostedDemo: boolea
   const groups = sections[session.role];
   const allNav = groups.flatMap(group => group.items);
   const admin = session.role === "admin";
+  const supervisor = session.role === "supervisor";
+  const worker = session.role === "worker";
   const count = view.notices.filter(n => !n.read).length;
-  const waiting = view.tasks.filter(t => t.status === "Pending Approval").length;
   const page = location.page;
   const resource = records[page as keyof typeof records];
   const task = view.tasks.find(task => task.id === location.id);
   const issue = view.complaints.find(entry => entry.id === location.id);
   const activePage = page === "task" ? location.from ?? "tasks" : page === "complaint" ? "complaints" : page;
-  const label = allNav.find(nav => nav.id === activePage)?.label ?? "Workspace";
-  const navButton = ({ id, label, icon: Icon }: Nav, mobile = false) => <button key={id} className={"nav-link" + (activePage === id ? " active" : "")} aria-current={activePage === id ? "page" : undefined} onClick={() => go(id)}><Icon size={mobile ? 20 : 17}/><span>{label}</span>{!mobile && (id === "approvals" && waiting > 0 ? <b>{waiting}</b> : id === "notifications" && count > 0 ? <b>{count}</b> : null)}</button>;
+  const label = worker && page === "task" ? "Job" : allNav.find(nav => nav.id === activePage)?.label ?? "Workspace";
+  const navButton = ({ id, label, icon: Icon }: Nav, mobile = false) => <button key={id} className={"nav-link" + (activePage === id ? " active" : "")} aria-current={activePage === id ? "page" : undefined} onClick={() => go(id)}><Icon size={mobile ? 25 : 17} aria-hidden="true"/><span>{label}</span>{id === "notifications" && count > 0 && <b>{count}</b>}</button>;
   const initial = session.name.split(" ").map(item => item[0]).join("").slice(0, 2);
   let content: ReactNode;
-  if (page === "home") content = <Dashboard view={view} day={day} property={property} setDay={setDay} setProperty={setProperty} go={(next, filter) => {
-    if (["tasks", "approvals"].includes(next) && !day) setDay(dateKey(view.now));
+  const nextJob = worker && task?.status === "Completed" ? readyJobs(view.tasks)[0] : undefined;
+  if (worker && page === "home") content = <WorkerHome view={view} onTask={showTask} onJobs={() => go("tasks")}/>;
+  else if (worker && page === "tasks") content = <WorkerJobs view={view} onTask={showTask}/>;
+  else if (worker && page === "schedule") content = <WorkerSchedule view={view} onTask={showTask}/>;
+  else if (worker && page === "profile") content = <WorkerProfile view={view} onLogout={() => signIn({ logout: true })} busy={busy}/>;
+  else if (worker && page === "task" && task) content = <WorkerTaskDetail key={task.id} task={task} view={view} action={action} busy={busy} back={() => go(location.from ?? "tasks")} onJobs={() => go("tasks")} next={nextJob ? () => showTask(nextJob.id) : undefined}/>;
+  else if (page === "home") content = <Dashboard view={view} day={day} property={property} setDay={setDay} setProperty={setProperty} go={(next, filter) => {
+    if (next === "tasks" && !day) setDay(dateKey(view.now));
     go(next, filter);
   }} onTask={showTask} onComplaint={showIssue} createSchedule={() => setEditor({ resource: "schedule", propertyId: property })}/>;
   else if (page === "task" && task) content = <TaskDetail key={task.id} task={task} view={view} action={action} busy={busy} back={() => go(location.from ?? "tasks")}/>;
   else if (page === "complaint" && issue) content = <ComplaintDetail key={issue.id} complaint={issue} view={view} action={action} busy={busy} back={() => go(session.role === "worker" ? location.from ?? "notifications" : "complaints")} onTask={showTask}/>;
-  else if (page === "tasks" || (page === "approvals" && admin)) content = <Tasks key={page + (location.filter ?? "")} view={view} day={day} property={property} setDay={setDay} setProperty={setProperty} initial={location.filter} approvals={page === "approvals"} onTask={showTask}/>;
+  else if (page === "tasks" || (page === "approvals" && (admin || supervisor))) content = <Tasks key={page + (location.filter ?? "")} view={view} day={day} property={property} setDay={setDay} setProperty={setProperty} initial={page === "approvals" ? "Completed" : location.filter} onTask={showTask}/>;
+  else if (page === "replacements" && (admin || supervisor)) content = <Replacements view={view} action={action} busy={busy} onTask={showTask} preview={accountId => signIn({ role: "worker", accountId })}/>;
   else if (page === "schedule" && session.role !== "client") content = <Roster view={view} edit={setEditor} action={action} busy={busy} onTask={showTask}/>;
   else if (page === "complaints" && session.role !== "worker") content = <Complaints key={location.filter} view={view} property={property} initial={location.filter} onCreate={() => setShowComplaint(true)} onComplaint={showIssue}/>;
-  else if (page === "notifications") content = <Notifications view={view} action={action} busy={busy} onTask={showTask} onComplaint={showIssue}/>;
+  else if (page === "notifications") content = <Notifications view={view} action={action} busy={busy} onTask={showTask} onComplaint={showIssue} onEmployee={admin ? id => navigate({ page: "employees", id }) : undefined}/>;
   else if (page === "profile") content = <Profile view={view}/>;
   else if (page === "settings" && admin) content = <Settings key={view.settings.reminder + "-" + view.settings.holdComplaints} view={view} action={action} busy={busy} reset={() => setConfirmReset(true)}/>;
   else if (page === "reports" && admin) content = <Reports view={view}/>;
@@ -262,7 +274,7 @@ export function Portal({ demo, hostedDemo }: { demo: boolean; hostedDemo: boolea
     {session.role === "worker" && <nav className="mobile-nav" aria-label="Worker navigation">{allNav.map(item => navButton(item, true))}</nav>}
     {notice && <div className="toast" role="status">{notice}</div>}
     {editor && admin && <Dialog title={(editor.record ? "Edit " : "New ") + names[editor.resource]} close={dismiss}>{error && <p className="error error-inline" role="alert">{error}</p>}<ResourceEditor key={editor.resource + (editor.record?.id ?? "")} editor={editor} view={view} action={action} busy={busy} close={dismiss}/></Dialog>}
-    {showComplaint && session.role === "client" && <Dialog title="Report a cleaning issue" close={dismiss}>{error && <p className="error error-inline" role="alert">{error}</p>}<ComplaintForm view={view} action={action} busy={busy} close={dismiss}/></Dialog>}
+    {showComplaint && !worker && <Dialog title={admin || supervisor ? "Report an internal cleaning issue" : "Report a cleaning issue"} close={dismiss}>{error && <p className="error error-inline" role="alert">{error}</p>}<ComplaintForm view={view} action={action} busy={busy} close={dismiss}/></Dialog>}
     {confirmReset && admin && <Dialog title="Reset demo data?" close={dismiss}><p className="dialog-description">This restores the original fictional records and removes changes made in this demo workspace.</p>{error && <p className="error error-inline" role="alert">{error}</p>}<div className="form-actions"><Button variant="outline" onClick={dismiss}>Keep changes</Button><Button variant="danger" disabled={busy} onClick={async () => { if (await action("reset")) { setDay(""); setProperty(""); dismiss(); } }}>Reset demo data</Button></div></Dialog>}
   </div>;
 }

@@ -2,8 +2,8 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes, createHash } from "node:crypto";
 import type { DB, Role, Session } from "./model";
-import { seed, demoAccounts } from "./seed";
-import { generate, tick } from "./rules";
+import { addCoverageFixtures, seed, demoAccounts } from "./seed";
+import { generate, purgeVoiceNotes, syncDocumentReminders, tick } from "./rules";
 
 const folder = join(process.cwd(), ".jjs-demo", process.env.JJS_DEMO_TEST === "true" ? "test" : "");
 const dbFile = join(folder, "operations.json");
@@ -27,13 +27,18 @@ function save(file: string, data: unknown) {
   renameSync(tmp, file);
 }
 export function getDB() {
-  return read<DB>(dbFile, () => {
+  const db = read<DB>(dbFile, () => {
     const db = seed();
     generate(db);
     tick(db);
     putDB(db);
     return db;
   });
+  const fixturesAdded = addCoverageFixtures(db);
+  const remindersChanged = syncDocumentReminders(db, new Date().toISOString());
+  const removedAudio = purgeVoiceNotes(db, new Date().toISOString());
+  if (fixturesAdded || remindersChanged || removedAudio) putDB(db);
+  return db;
 }
 export const putDB = (db: DB) => save(dbFile, db);
 
@@ -61,7 +66,7 @@ export function getSession(token?: string) {
   const stored = loadSessions()[digest(token)];
   if (!stored || stored.expires <= Date.now()) return;
   const { session } = stored;
-  if (session.role === "admin") return session;
+  if (session.role === "admin" || session.role === "supervisor") return session;
   const rows = session.role === "worker" ? getDB().employees : getDB().clients;
   const item = rows.find(row => row.id === session.id && row.active);
   if (item) return { ...session, name: "contact" in item ? item.contact : item.name };

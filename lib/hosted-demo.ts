@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { runAction } from "./actions";
 import { roles, type DB, type Role, type Session, type View } from "./model";
-import { generate, OperationError, scopedView, tick } from "./rules";
-import { demoAccounts, seed } from "./seed";
+import { generate, OperationError, purgeVoiceNotes, scopedView, syncDocumentReminders, tick } from "./rules";
+import { addCoverageFixtures, demoAccounts, seed } from "./seed";
 
 const databaseName = "jjs-presentation";
 const sessionKey = "jjs-presentation-session";
@@ -34,9 +34,12 @@ async function editWorkspace<T>(edit: (db: DB) => { value: T; changed?: DB }): P
           const stored = request.result as DB | undefined;
           const db = stored ?? seed();
           if (!stored) { generate(db); tick(db); }
+          const upgraded = addCoverageFixtures(db);
+          const remindersChanged = syncDocumentReminders(db, new Date().toISOString());
+          const removedAudio = purgeVoiceNotes(db, new Date().toISOString());
           const result = edit(db);
           value = result.value;
-          if (result.changed || !stored) store.put(result.changed ?? db, workspaceKey);
+          if (result.changed || upgraded || remindersChanged || removedAudio || !stored) store.put(result.changed ?? db, workspaceKey);
         } catch (error) {
           transaction.abort();
           reject(error);
@@ -55,7 +58,7 @@ async function editWorkspace<T>(edit: (db: DB) => { value: T; changed?: DB }): P
 function activeSession(db: DB, current: Identity): Session | undefined {
   const { role } = current;
   const account = demoAccounts[role];
-  if (role === "admin") return { role, id: account.id, name: account.name };
+  if (role === "admin" || role === "supervisor") return { role, id: account.id, name: account.name };
   const accountId = current.accountId ?? account.id;
   const records = role === "worker" ? db.employees : db.clients;
   const person = records.find(row => row.id === accountId && row.active);
@@ -100,8 +103,9 @@ export async function performHostedDemo(action: string, input: unknown): Promise
   return editWorkspace(db => {
     const session = activeSession(db, current);
     if (!session) throw new OperationError("This demo account is inactive.", 401);
-    const changed = runAction(db, session, action, input);
+    const changed = runAction(db, session, action, input, new Date().toISOString());
     if (action === "reset") { generate(changed); tick(changed); }
+    syncDocumentReminders(changed, new Date().toISOString());
     return { value: scopedView(changed, session, true), changed };
   });
 }

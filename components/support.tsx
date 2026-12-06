@@ -6,15 +6,17 @@ import { addDays, dateKey, localTime, openComplaint, prettyDate, type View } fro
 import { Empty, Field, InstallGuide, PageHeading, Panel, Portrait, Badge, type ActionFn } from "./common";
 import { Button } from "./ui/button";
 
-export function Notifications({ view, action, busy, onTask, onComplaint }: { view: View; action: ActionFn; busy: boolean; onTask: (id: string) => void; onComplaint: (id: string) => void }) {
+export function Notifications({ view, action, busy, onTask, onComplaint, onEmployee }: { view: View; action: ActionFn; busy: boolean; onTask: (id: string) => void; onComplaint: (id: string) => void; onEmployee?: (id: string) => void }) {
+  const worker = view.session.role === "worker";
   return <>
-    <PageHeading title="Notifications" description="In-app activity for this account. Demo notifications are simulated." actions={<Button variant="outline" disabled={busy || !view.notices.some(n => !n.read)} onClick={() => action("read")}>Mark all as read</Button>}/>
+    <PageHeading title={worker ? "Alerts" : "Notifications"} description={worker ? undefined : "In-app activity for this account. Demo notifications are simulated."} actions={<Button variant="outline" disabled={busy || !view.notices.some(n => !n.read)} onClick={() => action("read")}>Mark all as read</Button>}/>
     <Panel title="Activity feed"><div className="panel-body">{view.notices.length ? view.notices.map(n => <button className={"record-row notice " + (!n.read ? "unread" : "")} key={n.id} onClick={() => {
       if (!n.read) void action("read", { noticeId: n.id });
       if (n.complaintId && view.complaints.some(c => c.id === n.complaintId)) onComplaint(n.complaintId);
       else if (n.taskId && view.tasks.some(t => t.id === n.taskId)) onTask(n.taskId);
+      else if (n.document) onEmployee?.(n.document.employeeId);
     }}><span className="record-icon"><BellRing size={18}/></span><span className="record-main"><strong>{n.title}</strong><small>{n.detail}</small><small>{prettyDate(n.at)} · {localTime(n.at)} MYT</small></span>{!n.read && <span className="unread-dot" aria-label="Unread"/>}</button>) : <Empty title="You have no notifications"/>}</div></Panel>
-    <InstallGuide/>
+    {!worker && <InstallGuide/>}
   </>;
 }
 export function Settings({ view, action, busy, reset }: { view: View; action: ActionFn; busy: boolean; reset: () => void }) {
@@ -83,7 +85,7 @@ export function Reports({ view }: { view: View }) {
       const tasks = view.tasks.filter(t => dateKey(t.start) >= s.day && dateKey(t.start) <= today);
       const complaints = view.complaints.filter(c => dateKey(c.created) >= s.day && dateKey(c.created) <= today);
       return <Panel title={s.label + " completion"} description={prettyDate(s.day) + " to " + prettyDate(today)} key={s.label}><div className="panel-body three-stats">
-        <div><strong>{tasks.length}</strong><small>Tasks</small></div><div><strong>{tasks.filter(t => t.status === "Verified").length}</strong><small>Verified</small></div><div><strong>{tasks.filter(t => t.overdue).length}</strong><small>Overdue</small></div><div><strong>{complaints.filter(openComplaint).length}</strong><small>Open complaints</small></div><div><strong>{complaints.length}</strong><small>Reported issues</small></div>
+        <div><strong>{tasks.length}</strong><small>Tasks</small></div><div><strong>{tasks.filter(t => t.status === "Completed").length}</strong><small>Completed</small></div><div><strong>{tasks.filter(t => t.overdue).length}</strong><small>Overdue</small></div><div><strong>{complaints.filter(openComplaint).length}</strong><small>Open complaints</small></div><div><strong>{complaints.length}</strong><small>Reported issues</small></div>
       </div></Panel>;
     })}</div>
   </>;

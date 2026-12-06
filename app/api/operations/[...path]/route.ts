@@ -5,7 +5,7 @@ import { z } from "zod";
 import { roles } from "@/lib/model";
 import { allowRequest, createSession, getDB, getSession, localDemo, putDB, revokeSession } from "@/lib/demo-store";
 import { runAction } from "@/lib/actions";
-import { generate, OperationError, scopedPhoto, scopedView, tick } from "@/lib/rules";
+import { generate, OperationError, scopedPhoto, scopedView, scopedVoiceNote, syncDocumentReminders, tick } from "@/lib/rules";
 import { demoAccounts } from "@/lib/seed";
 
 export const runtime = "nodejs";
@@ -16,6 +16,22 @@ const fail = (error: unknown) => error instanceof OperationError ? json({ error:
 const sessionCookie = { httpOnly: true, sameSite: "strict" as const, path: "/", maxAge: 8 * 60 * 60 };
 type Context = { params: Promise<{ path: string[] }> };
 
+function voiceResponse(data: string, mime: string, range: string | null) {
+  const file = Buffer.from(data, "base64");
+  const mediaHeaders = { ...headers, "Content-Type": mime, "Accept-Ranges": "bytes" };
+  if (!range) return new NextResponse(file, { headers: { ...mediaHeaders, "Content-Length": String(file.length) } });
+  const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+  if (match && (match[1] || match[2])) {
+    const start = match[1] ? Number(match[1]) : Math.max(0, file.length - Number(match[2]));
+    const end = match[1] && match[2] ? Math.min(Number(match[2]), file.length - 1) : file.length - 1;
+    if (start < file.length && start <= end) {
+      return new NextResponse(file.subarray(start, end + 1), { status: 206, headers: { ...mediaHeaders,
+        "Content-Range": `bytes ${start}-${end}/${file.length}`, "Content-Length": String(end - start + 1) } });
+    }
+  }
+  return new NextResponse(null, { status: 416, headers: { ...mediaHeaders, "Content-Range": "bytes */" + file.length } });
+}
+
 export async function GET(req: NextRequest, ctx: Context) {
   if (!localDemo(req.nextUrl.hostname)) return json({ error: "Local demo access is disabled." }, 404);
   const [endpoint, record, ...rest] = (await ctx.params).path;
@@ -25,6 +41,10 @@ export async function GET(req: NextRequest, ctx: Context) {
   try {
     const db = getDB();
     if (endpoint === "state" && !record) return json(scopedView(db, session));
+    if (endpoint === "voice" && record) {
+      const note = scopedVoiceNote(db, session, record);
+      return voiceResponse(note.data, note.mime, req.headers.get("range"));
+    }
     if (endpoint === "photo" && record) {
       const photo = scopedPhoto(db, session, record);
       if (photo.data) return new NextResponse(Buffer.from(photo.data.split(",")[1], "base64"), { headers: { ...headers, "Content-Type": "image/jpeg" } });
@@ -82,6 +102,7 @@ export async function POST(req: NextRequest, ctx: Context) {
         const employee = db.employees.find(e => e.email.toLowerCase() === email);
         const client = db.clients.find(c => c.email.toLowerCase() === email);
         if (email === demoAccounts.admin.email) role = "admin";
+        else if (email === demoAccounts.supervisor.email) role = "supervisor";
         else if (employee) { role = "worker"; accountId = employee.id; }
         else if (client) { role = "client"; accountId = client.id; }
       }
@@ -97,8 +118,9 @@ export async function POST(req: NextRequest, ctx: Context) {
     const body = await readBody(req);
     const session = getSession(token);
     if (!session) return json({ error: "Sign in to continue." }, 401);
-    const next = runAction(getDB(), session, endpoint, body);
+    const next = runAction(getDB(), session, endpoint, body, new Date().toISOString());
     if (endpoint === "reset") { generate(next); tick(next); }
+    syncDocumentReminders(next, new Date().toISOString());
     putDB(next);
     return json(scopedView(next, session));
   } catch (error) { return fail(error); }

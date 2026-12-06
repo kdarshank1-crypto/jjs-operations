@@ -3,6 +3,7 @@ import { referenceRosters } from "./roster-reference";
 
 export const demoAccounts = {
   admin: { id: "demo-admin", name: "Alicia Tan", email: "admin@jjs.example" },
+  supervisor: { id: "demo-supervisor", name: "Hana Aziz", email: "supervisor@jjs.example" },
   worker: { id: "worker-01", name: "Amir Hakim", email: "worker@jjs.example" },
   client: { id: "client-1", name: "Nadia Lim", email: "client@jjs.example" },
 };
@@ -34,6 +35,11 @@ export function seed(clock = new Date()): DB {
     ["Aster Business Centre", 2, 1, "Persiaran Aster, Kuala Lumpur", "Siti Hana"],
     ["Pioneer Industrial Park", 3, 4, "Jalan Industri, Shah Alam", "Kavitha Nair"],
   ].map(([name, contract, category, address, contact], index) => ({ id: "property-" + (index + 1), name: String(name), contractId: "contract-" + contract, categoryId: "category-" + category, address: String(address), contact: String(contact), active: true }));
+  const extraSites = ["Juniper Business Plaza", "Silverleaf Office Park", "Westmere Logistics Hub", "Dahlia Learning Centre", "Maple Court Offices", "Ambergate Distribution Centre", "Summit Learning Annex", "Bayfront Business Suites", "Orchard Logistics Depot", "Bridgeview College", "Willow Commercial Centre", "Evergreen Industrial Annex", "Horizon Academy", "Hillcrest Office Suites", "Elmwood Distribution Park"];
+  extraSites.forEach((name, index) => {
+    const contract = [2, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3][index];
+    properties.push({ id: "property-" + (index + 6), name, contractId: "contract-" + contract, categoryId: "category-" + [0, 1, 4][contract - 1], address: "Fictional site · Klang Valley", contact: clients[contract - 1].contact, active: true });
+  });
   const areas = properties.flatMap((property, index) => [
     [index === 4 ? "Operations Block" : "Block A", "Ground Floor", "Main Lobby"],
     ["Block A", "Level 1", index === 4 ? "Staff Washroom" : "Male Washroom"],
@@ -45,14 +51,17 @@ export function seed(clock = new Date()): DB {
     sensitive: area === 1, active: true,
   })));
   const names = ["Amir Hakim", "Siti Aishah", "Raj Kumar", "Nur Izzati", "Farid Ismail", "Mei Xin", "Hafiz Rahman", "Anita Devi", "Syafiq Azman", "Aina Sofea", "Roshan Pillai", "Muhammad Iqbal", "Hani Zulkifli", "Wong Jian", "Azlina Omar", "Muthu Selvan", "Fahmi Noor", "Nabilah Idris", "Yusuf Kamal", "Liyana Musa"];
+  const givenNames = ["Aiman", "Lina", "Ravi", "Maya", "Yusri", "Zara", "Hakimi", "Devi", "Roshan", "Arif", "Nisha", "Farah", "Iskandar", "Rina", "Vijay", "Asha", "Hafiz"];
+  for (const surname of ["Raman", "Yusof", "Kamal"]) names.push(...givenNames.map(name => name + " " + surname));
   const employees: Employee[] = names.map((name, index) => {
     const number = String(index + 1).padStart(2, "0");
-    const property = properties[Math.floor(index / 4)];
+    const property = properties[index < 20 ? Math.floor(index / 4) : 5 + (index - 20) % extraSites.length];
     return { id: "worker-" + number, code: "JJS-" + number.padStart(3, "0"), name, phone: "+60 11-0000 " + number.padStart(4, "0"),
       email: index === 0 ? demoAccounts.worker.email : "worker" + number + "@jjs.example", active: true,
-      propertyIds: [property.id], areaIds: areas.filter(area => area.propertyId === property.id).map(area => area.id) };
+      propertyIds: [property.id], areaIds: areas.filter(area => area.propertyId === property.id).map(area => area.id),
+      ...(index % 3 === 2 ? { passportNumber: "DEMO-" + number.padStart(4, "0"), passportExpiry: addDays(today, index === 5 ? 14 : 180 + index), permitExpiry: addDays(today, index === 2 ? 14 : 20 + index) } : {}) };
   });
-  const todayStatuses: TaskStatus[] = ["Verified", "Verified", "Pending Approval", "In Progress", "Available", "Scheduled", "Correction Required", "Scheduled", "Verified", "Verified", "Pending Approval", "Available", "Scheduled", "Verified", "In Progress", "Verified", "Pending Approval", "Verified", "Verified", "Scheduled", "Verified", "Available", "Verified", "Scheduled"];
+  const todayStatuses: TaskStatus[] = ["Verified", "Verified", "Completed", "In Progress", "Available", "Scheduled", "Correction Required", "Scheduled", "Verified", "Verified", "Completed", "Available", "Scheduled", "Verified", "In Progress", "Verified", "Completed", "Verified", "Verified", "Scheduled", "Verified", "Available", "Verified", "Scheduled"];
   const tasks = todayStatuses.map((status, index) => {
     const area = areas[index % areas.length];
     const property = properties.find(item => item.id === area.propertyId)!;
@@ -73,10 +82,10 @@ export function seed(clock = new Date()): DB {
   past.id = "task-archive";
   past.status = "Verified";
   tasks.push(past);
-  const submissions: Submission[] = tasks.filter(task => ["Verified", "Pending Approval", "Correction Required"].includes(task.status)).map(task => {
+  const submissions: Submission[] = tasks.filter(task => ["Verified", "Completed", "Correction Required"].includes(task.status)).map(task => {
     const submitted = instant(dateKey(task.start), "08:42");
     const id = task.id + "-attempt-1";
-    const review = task.status === "Pending Approval" ? undefined : { status: task.status === "Verified" ? "Verified" as const : "Rejected" as const, at: instant(dateKey(task.start), "09:05"), feedback: task.feedback };
+    const review = task.status === "Completed" ? undefined : { status: task.status === "Verified" ? "Verified" as const : "Rejected" as const, at: instant(dateKey(task.start), "09:05"), feedback: task.feedback };
     task.history = [{ at: task.start, label: "Task available" }, { at: submitted, label: "Evidence submitted" }, ...(review ? [{ at: review.at, label: review.status, note: review.feedback }] : [])];
     return {
       id, taskId: task.id, employeeId: task.employeeId, propertyId: task.propertyId, areaId: task.areaId, submitted, lateMinutes: 0,
@@ -99,11 +108,23 @@ export function seed(clock = new Date()): DB {
     ],
     notices: [
       { id: "seed-admin-1", role: "admin", title: "New client complaint", detail: "Meridian University · " + areaLabel(areas[1]), at: instant(today, "10:26"), read: false, complaintId: "complaint-1" },
-      { id: "seed-admin-2", role: "admin", title: "Evidence awaiting approval", detail: "Lecture Hall cleaning · Meridian University", at: instant(today, "08:42"), read: false, taskId: "task-3" },
+      { id: "seed-admin-2", role: "admin", title: "Cleaning completed", detail: "Lecture Hall cleaning · Meridian University", at: instant(today, "08:42"), read: false, taskId: "task-3" },
       { id: "seed-worker", role: "worker", owner: "worker-01", title: "Corrective cleaning requested", detail: tasks[6].feedback!, at: instant(today, "09:05"), read: false, taskId: tasks[6].id },
       { id: "seed-client", role: "client", owner: "client-1", title: "Complaint received", detail: "Washroom hygiene issue · Meridian University", at: instant(today, "10:26"), read: false, complaintId: "complaint-1" },
     ],
     attendance: employees.slice(0, 17).map((worker, i) => ({ employeeId: worker.id, day: today, start: instant(today, i > 14 ? "08:23" : "07:55") })),
-    cleanup: [], settings: { holdComplaints: false, reminder: 10 },
+    cleanup: [], replacements: [], settings: { holdComplaints: false, reminder: 10 },
   };
+}
+
+export function addCoverageFixtures(db: DB) {
+  if (db.replacements) return false;
+  const fixtures = seed(new Date(db.now));
+  const newSites = fixtures.properties.slice(5).filter(site => !db.properties.some(record => record.id === site.id));
+  const siteIds = new Set(newSites.map(site => site.id));
+  db.properties.push(...newSites);
+  db.areas.push(...fixtures.areas.filter(area => siteIds.has(area.propertyId)));
+  db.employees.push(...fixtures.employees.slice(20).filter(employee => !db.employees.some(record => record.id === employee.id || record.code === employee.code || record.email === employee.email)));
+  db.replacements = [];
+  return true;
 }

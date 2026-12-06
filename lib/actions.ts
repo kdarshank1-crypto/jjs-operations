@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { addDays, complaintCategories, complaintStatuses, dateKey, instant, isOpen, openComplaint, type Complaint, type DB, type Role, type Session } from "./model";
-import { cleanup, complaintUpdate, generate, id, makePhoto, noticesFor, notify, OperationError, propertyClient, refreshSchedule, requireRecord, taskBySession, tick, transition } from "./rules";
+import { addDays, complaintCategories, complaintStatuses, dateKey, instant, isCompleted, isOpen, openComplaint, voiceNoteMaxBytes, voiceNoteTypes, type Complaint, type DB, type Role, type Session, type Task } from "./model";
+import { cleanup, complaintUpdate, generate, id, isStaff, makePhoto, makeVoiceNote, noticesFor, notify, OperationError, propertyClient, refreshSchedule, requireRecord, taskBySession, tick, transition } from "./rules";
 import { makeTask, seed } from "./seed";
 
 const key = z.string().min(1).max(100);
@@ -11,12 +11,14 @@ const day = z.iso.date();
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const dateTime = z.iso.datetime({ offset: true });
 const capture = z.object({ data: z.string().max(2_700_000), captured: dateTime });
+const voiceInput = z.object({ mime: z.enum(voiceNoteTypes), data: z.string().max(Math.ceil(voiceNoteMaxBytes / 3) * 4) });
 const reminders = z.number().int().min(0).max(120);
 const editable = { id: key.optional(), active: z.boolean() };
 const specs = {
   category: z.object({ ...editable, name: text }),
   client: z.object({ ...editable, name: text, contact: text, email: z.email().max(160) }),
-  employee: z.object({ ...editable, name: text, code: text, email: z.email().max(160), phone: optionalText, portrait: capture.nullable().optional(), propertyIds: z.array(key).max(100), areaIds: z.array(key).max(200) }),
+  employee: z.object({ ...editable, name: text, code: text, email: z.email().max(160), phone: optionalText, portrait: capture.nullable().optional(), propertyIds: z.array(key).max(100), areaIds: z.array(key).max(200),
+    passportNumber: z.string().trim().max(40).optional(), passportExpiry: z.union([day, z.literal("")]).optional(), permitExpiry: z.union([day, z.literal("")]).optional() }),
   contract: z.object({ ...editable, name: text, clientId: key, start: day, end: day }),
   property: z.object({ ...editable, name: text, contractId: key, categoryId: key, address: text, contact: text }),
   area: z.object({ ...editable, name: text, propertyId: key, building: optionalText, floor: optionalText, instructions: note, sensitive: z.boolean() }),
@@ -25,12 +27,15 @@ const specs = {
   oneTime: z.object({ name: text, areaId: key, employeeId: key, day, start: time, end: time }),
   start: z.object({ taskId: key, before: capture.optional() }),
   submit: z.object({ taskId: key, before: capture.optional(), after: capture }),
-  review: z.object({ taskId: key, verdict: z.enum(["Verified", "Rejected"]), feedback: note.optional() }),
+  acknowledge: z.object({ taskId: key }),
+  flag: z.object({ taskId: key, feedback: note }),
+  replace: z.object({ absentId: key, replacementId: key, day }),
   reassign: z.object({ taskId: key, employeeId: key }),
   cancel: z.object({ taskId: key, reason: note }),
-  complaint: z.object({ areaId: key, taskId: key.optional(), category: z.enum(complaintCategories), description: note, photo: capture.optional() }),
+  complaint: z.object({ areaId: key, taskId: key.optional(), category: z.enum(complaintCategories), description: note, photo: capture.optional(), voice: voiceInput.optional() }),
+  complaintVoice: z.object({ complaintId: key, voice: voiceInput }),
   investigate: z.object({ complaintId: key, status: z.enum(complaintStatuses), taskId: key.optional(), employeeId: key.optional(), note: note.optional() }),
-  correct: z.object({ complaintId: key, employeeId: key, instructions: note, day, start: time, end: time }),
+  correct: z.object({ complaintId: key, employeeId: key, instructions: note, day, start: time, end: time, voice: voiceInput.optional() }),
   read: z.object({ noticeId: key.optional() }),
   clock: z.object({ mode: z.enum(["in", "out"]), employeeId: key.optional() }),
   settings: z.object({ holdComplaints: z.boolean(), reminder: reminders }),
@@ -38,7 +43,7 @@ const specs = {
   cleanup: z.object({}), generate: z.object({}), reset: z.object({}),
 };
 type Action = keyof typeof specs;
-const permissions: Partial<Record<Action, Role[]>> = { start: ["worker"], submit: ["worker"], complaint: ["client"], read: ["admin", "worker", "client"], clock: ["admin", "worker"] };
+const permissions: Partial<Record<Action, Role[]>> = { start: ["worker"], submit: ["worker"], flag: ["supervisor"], replace: ["supervisor"], investigate: ["admin", "supervisor"], correct: ["admin", "supervisor"], complaint: ["admin", "supervisor", "client"], complaintVoice: ["admin", "supervisor"], read: ["admin", "supervisor", "worker", "client"], clock: ["admin", "worker"] };
 function assert(condition: unknown, message: string, status = 400): asserts condition {
   if (!condition) throw new OperationError(message, status);
 }
@@ -62,8 +67,19 @@ function scheduleTask(db: DB, input: { areaId: string; employeeId: string; day: 
   db.tasks.push(task);
   return task;
 }
+function changeAssignee(db: DB, task: Task, employeeId: string, replacement = false) {
+  const former = task.employeeId;
+  task.employeeId = employeeId;
+  delete task.beforeDraft;
+  if (task.status === "In Progress") transition(task, task.feedback ? "Correction Required" : "Available", db.now);
+  task.history.push({ at: db.now, label: replacement ? "Replacement assigned for the day" : "Reassigned" });
+  const complaint = db.complaints.find(c => c.correctiveId === task.id);
+  if (complaint) complaint.employeeId = employeeId;
+  notify(db, { id: id(), role: "worker", owner: employeeId, title: replacement ? "Replacement duty assigned" : "Cleaning task assigned", detail: task.name + " · " + task.location, taskId: task.id });
+  notify(db, { id: id(), role: "worker", owner: former, title: "Cleaning task reassigned", detail: task.name });
+}
 
-export function runAction(db: DB, session: Session, action: string, body: unknown): DB {
+export function runAction(db: DB, session: Session, action: string, body: unknown, clock = db.now): DB {
   if (!Object.hasOwn(specs, action)) throw new OperationError("Action unavailable.", 404);
   const name = action as Action;
   assert((permissions[name] ?? ["admin"]).includes(session.role), "You do not have access to this action.", 403);
@@ -71,6 +87,12 @@ export function runAction(db: DB, session: Session, action: string, body: unknow
     const result = schema.safeParse(body);
     if (!result.success) throw new OperationError("Check the form fields and try again.");
     return result.data;
+  }
+  function withVoiceNote(complaint: Complaint, input: z.output<typeof voiceInput>, source: "client" | "staff") {
+    const notes = complaint.voiceNotes ?? [];
+    const created = clock > db.now ? clock : db.now;
+    assert(notes.filter(item => item.data && item.expires > created).length < 8, "This complaint already has eight active voice notes.", 409);
+    return [...notes, makeVoiceNote(input, source, created)];
   }
 
   switch (name) {
@@ -158,53 +180,65 @@ export function runAction(db: DB, session: Session, action: string, body: unknow
       task.lateMinutes = lateMinutes;
       task.overdue = false;
       delete task.beforeDraft;
-      transition(task, "Pending Approval", db.now);
-      notify(db, { id: submissionId + "-submitted", role: "admin", title: task.complaintId || task.feedback ? "Corrective work submitted" : "Evidence awaiting approval", detail: task.name + " · " + task.location, taskId });
+      transition(task, "Completed", db.now);
+      const title = task.complaintId || task.feedback ? "Corrective work submitted" : "Cleaning completed";
+      delete task.feedback;
+      delete task.acknowledgedAt;
+      for (const role of ["admin", "supervisor"] as const) notify(db, { id: submissionId + "-" + role, role, title, detail: task.name + " · " + task.location, taskId });
       const complaint = db.complaints.find(c => c.correctiveId === taskId);
       if (complaint && openComplaint(complaint)) complaintUpdate(db, complaint, "Awaiting Verification");
       break;
     }
-    case "review": {
-      const { taskId, verdict, feedback } = parse(specs[name]);
+    case "acknowledge": {
+      const { taskId } = parse(specs[name]);
       const task = taskBySession(db, session, taskId);
-      assert(task.status === "Pending Approval", "This task is no longer awaiting review.", 409);
-      assert(verdict === "Verified" || feedback, "Enter corrective feedback before rejecting.");
-      const submission = requireRecord(db.submissions.findLast(s => s.taskId === taskId && !s.review));
-      const complaint = db.complaints.find(c => c.correctiveId === taskId);
-      submission.review = { status: verdict, at: db.now, feedback: verdict === "Rejected" ? feedback : undefined };
-      transition(task, verdict, db.now, verdict === "Rejected" ? feedback : undefined);
-      if (verdict === "Rejected") {
-        task.feedback = feedback;
-        transition(task, "Correction Required", db.now);
-        notify(db, { id: submission.id + "-rejected", role: "worker", owner: task.employeeId, title: "Task rejected · correction required", detail: feedback!, taskId });
-        if (complaint && openComplaint(complaint)) complaintUpdate(db, complaint, "Assigned");
-      } else {
-        delete task.feedback;
-        if (complaint && openComplaint(complaint)) complaintUpdate(db, complaint, "Resolved", "Corrective cleaning evidence verified.");
+      assert(isCompleted(task), "Only completed duties can be acknowledged.", 409);
+      if (!task.acknowledgedAt) {
+        task.acknowledgedAt = db.now;
+        task.history.push({ at: db.now, label: "Acknowledged by admin" });
       }
+      break;
+    }
+    case "flag": {
+      const { taskId, feedback } = parse(specs[name]);
+      const task = taskBySession(db, session, taskId);
+      assert(isCompleted(task), "Only completed duties can be flagged.", 409);
+      const submission = requireRecord(db.submissions.findLast(s => s.taskId === taskId));
+      const complaint = db.complaints.find(c => c.correctiveId === taskId);
+      submission.review = { status: "Rejected", at: db.now, feedback };
+      task.feedback = feedback;
+      transition(task, "Correction Required", db.now, feedback);
+      notify(db, { id: submission.id + "-flagged", role: "worker", owner: task.employeeId, title: "Supervisor flagged a correction", detail: feedback, taskId });
+      if (complaint && openComplaint(complaint)) complaintUpdate(db, complaint, "Assigned");
+      break;
+    }
+    case "replace": {
+      const { absentId, replacementId, day } = parse(specs[name]);
+      assert(day === dateKey(db.now), "Choose cover for the current roster date.");
+      assert(absentId !== replacementId, "Choose a different employee for cover.");
+      requireRecord(db.employees.find(e => e.id === absentId));
+      requireRecord(db.employees.find(e => e.id === replacementId && e.active), "Choose an active replacement.");
+      const replacements = db.replacements ??= [];
+      assert(!replacements.some(r => r.day === day && r.absentId === replacementId), "That worker has already been recorded as absent today.", 409);
+      const tasks = db.tasks.filter(t => t.employeeId === absentId && dateKey(t.start) === day && isOpen(t));
+      assert(tasks.length, "There are no open duties to cover for this worker today.", 409);
+      for (const task of tasks) changeAssignee(db, task, replacementId, true);
+      replacements.unshift({ id: id(), day, absentId, replacementId, taskIds: tasks.map(t => t.id), at: db.now, supervisorId: session.id });
       break;
     }
     case "reassign": {
       const { taskId, employeeId } = parse(specs[name]);
       const task = taskBySession(db, session, taskId);
-      assert(isOpen(task), "This task cannot be reassigned while submitted, verified or cancelled.", 409);
+      assert(isOpen(task), "Only open duties can be reassigned.", 409);
       assignment(db, task.areaId, employeeId);
       if (task.employeeId === employeeId) break;
-      const former = task.employeeId;
-      task.employeeId = employeeId;
-      delete task.beforeDraft;
-      if (task.status === "In Progress") transition(task, task.feedback ? "Correction Required" : "Available", db.now);
-      task.history.push({ at: db.now, label: "Reassigned" });
-      const complaint = db.complaints.find(c => c.correctiveId === task.id);
-      if (complaint) complaint.employeeId = employeeId;
-      notify(db, { id: id(), role: "worker", owner: employeeId, title: "Cleaning task assigned", detail: task.name, taskId });
-      notify(db, { id: id(), role: "worker", owner: former, title: "Cleaning task reassigned", detail: task.name });
+      changeAssignee(db, task, employeeId);
       break;
     }
     case "cancel": {
       const { taskId, reason } = parse(specs[name]);
       const task = taskBySession(db, session, taskId);
-      assert(task.status !== "Verified" && task.status !== "Cancelled", "This task cannot be cancelled.", 409);
+      assert(isOpen(task), "This task cannot be cancelled.", 409);
       task.overdue = false;
       delete task.beforeDraft;
       transition(task, "Cancelled", db.now, reason);
@@ -215,18 +249,29 @@ export function runAction(db: DB, session: Session, action: string, body: unknow
     }
     case "complaint": {
       const value = parse(specs[name]);
-      const area = requireRecord(db.areas.find(a => a.id === value.areaId && a.active && propertyClient(db, a.propertyId) === session.id));
+      const staff = isStaff(session);
+      const area = requireRecord(db.areas.find(a => a.id === value.areaId && a.active && (staff || propertyClient(db, a.propertyId) === session.id)));
+      const clientId = requireRecord(propertyClient(db, area.propertyId));
       const task = value.taskId ? taskBySession(db, session, value.taskId) : db.tasks.filter(t => t.areaId === area.id && t.start <= db.now && t.status !== "Cancelled").sort((a, b) => b.start.localeCompare(a.start))[0];
       assert(!task || task.areaId === area.id, "Choose a task in the same cleaning area.");
       const complaintId = id();
       const complaint: Complaint = {
-        id: complaintId, clientId: session.id, propertyId: area.propertyId, areaId: area.id, taskId: task?.id, employeeId: task?.employeeId,
+        id: complaintId, clientId, propertyId: area.propertyId, areaId: area.id, taskId: task?.id, employeeId: task?.employeeId, reportedBy: staff ? "staff" : "client",
         description: value.description, category: value.category, created: db.now, status: "Open",
         history: [{ at: db.now, label: "Complaint received" }], photos: value.photo ? [makePhoto(db, value.photo, "Complaint", complaintId)] : [],
       };
+      if (value.voice) complaint.voiceNotes = withVoiceNote(complaint, value.voice, staff ? "staff" : "client");
       db.complaints.unshift(complaint);
-      notify(db, { id: complaintId + "-admin", role: "admin", title: "New client complaint", detail: complaint.category + " · " + area.name, complaintId });
-      notify(db, { id: complaintId + "-client", role: "client", owner: session.id, title: "Complaint received", detail: complaint.category, complaintId });
+      for (const role of ["admin", "supervisor"] as const) notify(db, { id: complaintId + "-" + role, role, title: staff ? "New internal complaint" : "New client complaint", detail: complaint.category + " · " + area.name, complaintId });
+      if (!staff) notify(db, { id: complaintId + "-client", role: "client", owner: session.id, title: "Complaint received", detail: complaint.category, complaintId });
+      break;
+    }
+    case "complaintVoice": {
+      const { complaintId, voice } = parse(specs[name]);
+      const complaint = requireRecord(db.complaints.find(c => c.id === complaintId));
+      complaint.voiceNotes = withVoiceNote(complaint, voice, "staff");
+      const assigned = db.tasks.find(task => task.id === complaint.correctiveId && task.status !== "Cancelled");
+      if (assigned) notify(db, { id: id(), role: "worker", owner: assigned.employeeId, title: "New voice instructions", detail: assigned.name, taskId: assigned.id, complaintId });
       break;
     }
     case "investigate": {
@@ -240,7 +285,8 @@ export function runAction(db: DB, session: Session, action: string, body: unknow
       }
       if (value.employeeId) complaint.employeeId = requireRecord(db.employees.find(e => e.id === value.employeeId)).id;
       if (["Resolved", "Closed"].includes(value.status) && complaint.correctiveId) {
-        assert(db.tasks.some(t => t.id === complaint.correctiveId && t.status === "Verified"), "Verify the corrective task before resolving this complaint.");
+        assert(session.role === "supervisor", "Only the supervisor can close a complaint with corrective work.", 403);
+        assert(db.tasks.some(t => t.id === complaint.correctiveId && isCompleted(t)), "The corrective duty must be completed before resolving this complaint.");
       }
       complaintUpdate(db, complaint, value.status, value.note);
       break;
@@ -250,7 +296,9 @@ export function runAction(db: DB, session: Session, action: string, body: unknow
       const complaint = requireRecord(db.complaints.find(c => c.id === value.complaintId));
       assert(openComplaint(complaint), "Reopen this complaint before assigning corrective cleaning.", 409);
       assert(!db.tasks.some(t => t.id === complaint.correctiveId && t.status !== "Cancelled"), "Corrective work has already been assigned.", 409);
+      const voiceNotes = value.voice ? withVoiceNote(complaint, value.voice, "staff") : complaint.voiceNotes;
       const task = scheduleTask(db, { ...value, areaId: complaint.areaId, name: "Corrective cleaning · " + complaint.category });
+      complaint.voiceNotes = voiceNotes;
       task.instructions = value.instructions;
       task.complaintId = complaint.id;
       complaint.correctiveId = task.id;

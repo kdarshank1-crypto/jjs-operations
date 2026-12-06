@@ -6,9 +6,21 @@ Open the [hosted demo](https://jjs-operations.vercel.app) or run [JJS Operations
 
 1. Open the **Admin Portal** and select **New schedule**.
 2. Choose **Meridian University**, **Main Lobby**, and **Amir Hakim**. Name the duty. Choose today’s weekday, with a start of **11:00** and a deadline of **11:50** if the demo clock is at its initial 11:20. Optionally add a later session.
-3. Switch to **Worker Portal**. Open the generated duty under **Ready to work**. Use the browser camera or select **Use sample photo**. Select **Begin cleaning**, capture the after image, then choose **Submit for review**.
-4. Switch to **Admin Portal** and open **Approvals**. Open the submission and approve both images, or reject with feedback. Use the worker view to submit a corrected attempt after rejection.
-5. Switch to **Client Portal**, open **Cleaning tasks**, filter by **Verified**, and open the task. Both approved images appear there.
+3. Switch to **Worker Portal** and tap **Start job** on the generated duty. Use the camera or **Use sample photo**. Tap **Begin cleaning**, add the after photo, then tap **Send and finish**. Tap **Next job** to move straight to another ready duty.
+4. Open the completed task under **Supervisor → Cleaning tasks**. Use **Flag a cleaning issue** for follow-up. Admins can acknowledge the evidence.
+5. In the **Client Portal**, open **Cleaning tasks** and filter by **Completed** to see the updated progress. New evidence is internal.
+
+## Arrange a replacement
+
+Open **Supervisor → Replacements**, select a worker with unfinished duties today, then choose an active replacement. The history records both workers and the affected duties. The recurring roster is kept. To try the resulting worker view, select **Explore worker portal** on the history entry.
+
+## Check document renewals
+
+In **Admin → Master employee list**, add a passport or permit expiry date. The **Notifications** inbox alerts the admin and supervisor 14 Malaysia calendar days before expiry, or on the next check if the date is entered during that window. A fresh demo includes sample reminders ready to show.
+
+## Try complaint voice notes
+
+Open **Complaints → Report an issue** as a client, admin, or supervisor. Select **Record voice note**, allow microphone access, then stop and preview it before sending. Staff can record separate instructions while assigning a corrective job or add them afterward. The assigned worker can play both clips under **Listen to the issue**. Staff recordings and internal complaints stay out of the client portal. Voice notes expire exactly 30 days after they are saved. The demo deletes expired audio from storage on its next check and keeps the written complaint.
 
 ## Show deadlines and complaints
 

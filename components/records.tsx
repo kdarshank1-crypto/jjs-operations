@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { Building2, CalendarDays, ClipboardList, PencilLine, Plus, Search, UsersRound } from "lucide-react";
+import { Building2, CalendarDays, ClipboardList, PencilLine, Plus, Search } from "lucide-react";
 import { addDays, areaLabel, dateKey, localTime, prettyDate, statuses, type Area, type Capture, type Category, type Client, type Contract, type Employee, type Property, type Schedule, type View } from "@/lib/model";
 import { Badge, Empty, Field, PageHeading, Panel, Portrait, TaskRows, WorkerCards, type ActionFn } from "./common";
 import { CameraCapture } from "./task-detail";
@@ -11,7 +11,7 @@ export type Resource = "employee" | "client" | "contract" | "property" | "area" 
 type RecordData = Employee | Client | Contract | Property | Area | Category | Schedule;
 export type Editor = { resource: Resource; record?: RecordData; propertyId?: string };
 const collection = { employee: "employees", client: "clients", contract: "contracts", property: "properties", area: "areas", category: "categories", schedule: "schedules" } as const;
-const headlines: Record<Exclude<Resource, "oneTime">, string> = { employee: "Employees", client: "Client accounts", contract: "Contracts", property: "Properties", area: "Cleaning areas", category: "Property categories", schedule: "Recurring schedules" };
+const headlines: Record<Exclude<Resource, "oneTime">, string> = { employee: "Master employee list", client: "Client accounts", contract: "Contracts", property: "Properties", area: "Cleaning areas", category: "Property categories", schedule: "Recurring schedules" };
 export const names: Record<Resource, string> = { employee: "employee", client: "client account", contract: "contract", property: "property", area: "cleaning area", category: "category", schedule: "schedule", oneTime: "one-time task" };
 const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const dateFrom = (view: View) => dateKey(view.now);
@@ -45,6 +45,9 @@ export function ResourceEditor({ editor, view, action, busy, close }: { editor: 
       <Field label="Employee ID"><input name="code" defaultValue={row.code} required maxLength={160}/></Field>
       <Field label="Phone number"><input name="phone" type="tel" defaultValue={row.phone} maxLength={160}/></Field>
       <Field label="Account email" wide><input name="email" type="email" defaultValue={row.email} required maxLength={160}/></Field>
+      <Field label="Passport number" wide><input name="passportNumber" defaultValue={row.passportNumber} maxLength={40} autoComplete="off"/></Field>
+      <Field label="Passport expiry"><input name="passportExpiry" type="date" defaultValue={row.passportExpiry}/></Field>
+      <Field label="Permit expiry"><input name="permitExpiry" type="date" defaultValue={row.permitExpiry}/></Field>
       <div className="wide stack">
         {camera ? <CameraCapture label="Open profile camera" value={portrait ?? undefined} onChange={setPortrait}/> : <div className="actions">
           {row.portrait && portrait !== null && <Portrait photo={row.portrait} name={row.name ?? ""}/>}
@@ -103,16 +106,22 @@ export function ResourceEditor({ editor, view, action, busy, close }: { editor: 
 export function Records({ resource, view, edit, detail, preset, property, day }: { resource: Exclude<Resource, "schedule" | "oneTime">; view: View; edit: (value: Editor) => void; detail: (id: string) => void; preset?: string; property?: string; day?: string }) {
   const [search, setSearch] = useState("");
   const [state, setState] = useState(preset === "active" ? "active" : "");
+  const [siteFilter, setSiteFilter] = useState(resource === "employee" ? property ?? "" : "");
   const rows = view[collection[resource]] as RecordData[];
   const matching = rows.filter(row => {
     if (state && row.active !== (state === "active")) return false;
-    if (property && "propertyIds" in row && !row.propertyIds.includes(property)) return false;
+    if (siteFilter && "propertyIds" in row && !row.propertyIds.includes(siteFilter)) return false;
     if (property && "categoryId" in row && row.id !== property) return false;
     if ("clientId" in row) {
       if (property && view.properties.find(p => p.id === property)?.contractId !== row.id) return false;
       if (day && state === "active" && (row.start > day || row.end < day)) return false;
     }
-    return JSON.stringify(row).toLowerCase().includes(search.toLowerCase());
+    const query = search.trim().toLowerCase();
+    if ("code" in row) {
+      const sites = view.properties.filter(p => row.propertyIds.includes(p.id)).map(p => p.name);
+      return [row.name, row.code, row.email, row.phone, row.passportNumber, ...sites].some(value => value?.toLowerCase().includes(query));
+    }
+    return JSON.stringify(row).toLowerCase().includes(query);
   });
   function subtitle(row: RecordData) {
     if ("code" in row) return row.code + " · " + row.email;
@@ -123,10 +132,14 @@ export function Records({ resource, view, edit, detail, preset, property, day }:
     return view.properties.filter(p => p.categoryId === row.id).length + " properties";
   }
   return <>
-    <PageHeading title={headlines[resource]} description={resource === "area" ? "Manage buildings, floors and the spaces cleaned by your team." : "Manage " + headlines[resource].toLowerCase() + " and review related operational records."} actions={<Button onClick={() => edit({ resource })}><Plus size={18}/> New {names[resource]}</Button>}/>
+    <PageHeading title={headlines[resource]} description={resource === "employee" ? "Employee contacts, work sites and document expiry dates. Admin access only." : resource === "area" ? "Manage buildings, floors and the spaces cleaned by your team." : "Manage " + headlines[resource].toLowerCase() + " and review related operational records."} actions={<Button onClick={() => edit({ resource })}><Plus size={18}/> New {names[resource]}</Button>}/>
     <Panel title={headlines[resource]} description={matching.length + " records"}><div className="panel-body">
-      <div className="filters record-filters"><label className="control"><Search size={17}/><input aria-label={"Search " + headlines[resource]} placeholder={"Search " + headlines[resource].toLowerCase()} value={search} onChange={e => setSearch(e.target.value)}/></label><select aria-label="Record status" value={state} onChange={e => setState(e.target.value)}><option value="">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option></select></div>
-      {matching.length ? matching.map(row => <div className="record-row management-row" key={row.id}><button className="record-link" onClick={() => detail(row.id)}><span className="record-icon">{resource === "employee" ? <UsersRound size={18}/> : <Building2 size={18}/>}</span><span className="record-main"><strong>{row.name}</strong><small>{subtitle(row)}</small></span></button><Badge status={row.active ? "Active" : "Inactive"}/><Button aria-label={"Edit " + row.name} variant="outline" size="icon" onClick={() => edit({ resource, record: row })}><PencilLine size={16}/></Button></div>) : <Empty title="No matching records"/>}
+      <div className="filters record-filters"><label className="control"><Search size={17}/><input aria-label={"Search " + headlines[resource]} placeholder={"Search " + headlines[resource].toLowerCase()} value={search} onChange={e => setSearch(e.target.value)}/></label><select aria-label="Record status" value={state} onChange={e => setState(e.target.value)}><option value="">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option></select>
+        {resource === "employee" && <select aria-label="Work site" value={siteFilter} onChange={e => setSiteFilter(e.target.value)}><option value="">All work sites</option>{selectOptions(view.properties)}</select>}
+      </div>
+      {!matching.length ? <Empty title="No matching records"/> : resource === "employee" ? <div className="employee-table"><table><thead><tr><th scope="col">Employee</th><th scope="col">Work sites</th><th scope="col">Passport number</th><th scope="col">Passport expiry</th><th scope="col">Permit expiry</th><th scope="col">Status</th><th scope="col">Edit</th></tr></thead><tbody>
+        {(matching as Employee[]).map(employee => <tr key={employee.id}><td><button className="record-link" onClick={() => detail(employee.id)}><span className="record-main"><strong>{employee.name}</strong><small>{employee.code} · {employee.phone || employee.email}</small></span></button></td><td>{view.properties.filter(p => employee.propertyIds.includes(p.id)).map(p => p.name).join(", ") || "Unassigned"}</td><td>{employee.passportNumber || "—"}</td><td>{employee.passportExpiry ? prettyDate(employee.passportExpiry) : "—"}</td><td>{employee.permitExpiry ? prettyDate(employee.permitExpiry) : "—"}</td><td><Badge status={employee.active ? "Active" : "Inactive"}/></td><td><Button aria-label={"Edit " + employee.name} variant="outline" size="icon" onClick={() => edit({ resource, record: employee })}><PencilLine size={16}/></Button></td></tr>)}
+        </tbody></table></div> : matching.map(row => <div className="record-row management-row" key={row.id}><button className="record-link" onClick={() => detail(row.id)}><span className="record-icon"><Building2 size={18}/></span><span className="record-main"><strong>{row.name}</strong><small>{subtitle(row)}</small></span></button><Badge status={row.active ? "Active" : "Inactive"}/><Button aria-label={"Edit " + row.name} variant="outline" size="icon" onClick={() => edit({ resource, record: row })}><PencilLine size={16}/></Button></div>)}
     </div></Panel>
   </>;
 }
@@ -143,12 +156,14 @@ export function RecordDetail({ resource, recordId, view, edit, back, onTask, onC
   const schedules = view.schedules.filter(s => resource === "employee" ? s.employeeId === record.id : areas.some(a => a.id === s.areaId));
   const contract = "contractId" in record ? view.contracts.find(c => c.id === record.contractId) : undefined;
   const client = contract && view.clients.find(c => c.id === contract.clientId);
-  const completed = tasks.filter(t => t.status === "Verified").length;
+  const completed = tasks.filter(t => t.status === "Completed").length;
   const rejected = view.submissions.filter(s => s.review?.status === "Rejected" && (resource === "employee" ? s.employeeId === record.id : tasks.some(t => t.id === s.taskId)));
   return <>
     <Button variant="ghost" size="sm" onClick={back}>Back to records</Button>
     <PageHeading title={record.name} description={[resource === "employee" && "code" in record ? record.code : names[resource], "contact" in record ? record.contact : "", "email" in record ? record.email : "", "phone" in record ? record.phone : ""].filter(Boolean).join(" · ")} actions={<><Badge status={record.active ? "Active" : "Inactive"}/><Button variant="outline" onClick={() => edit({ resource, record })}><PencilLine size={17}/> Edit {names[resource]}</Button>{record.active && (resource === "employee" || resource === "client") && <Button variant="outline" onClick={() => preview(resource === "employee" ? "worker" : "client", record.id)}>Explore {resource === "employee" ? "worker" : "client"} portal</Button>}</>}/>
-    {"code" in record && <Portrait photo={record.portrait} name={record.name}/>}
+    {"code" in record && <><Portrait photo={record.portrait} name={record.name}/>
+      <Panel title="Work documents"><div className="panel-body"><dl><dt>Passport number</dt><dd>{record.passportNumber || "—"}</dd><dt>Passport expiry</dt><dd>{record.passportExpiry ? prettyDate(record.passportExpiry) : "—"}</dd><dt>Permit expiry</dt><dd>{record.permitExpiry ? prettyDate(record.permitExpiry) : "—"}</dd></dl></div></Panel>
+    </>}
     {contract && <Panel title="Contract and site contact"><p className="panel-text">{client?.name} · {contract.name} · {prettyDate(contract.start)} to {prettyDate(contract.end)}</p><p className="panel-text">{(record as Property).address} · Contact {(record as Property).contact}</p></Panel>}
     {!!linkedProperties.length && <Panel title="Properties" action={resource === "property" && <Button variant="outline" size="sm" onClick={() => edit({ resource: "area", propertyId: record.id })}><Plus size={16}/> Add cleaning area</Button>}><div className="panel-body stack">
       {linkedProperties.map(p => <div key={p.id} className="stack">{resource !== "property" && <Button variant="ghost" className="self-start" onClick={() => detail("properties", p.id)}>{p.name}</Button>}
@@ -175,12 +190,12 @@ export function Tasks({ view, day, property, setDay, setProperty, initial, appro
     <Panel title={approvals ? "Awaiting review" : "Cleaning records"} description={tasks.length + (tasks.length === 1 ? " task" : " tasks")}><div className="panel-body filters">
       <label className="control"><CalendarDays size={16}/><input type="date" aria-label="Task date" value={day} onChange={e => setDay(e.target.value)}/></label>
       <select aria-label="Property filter" value={property} onChange={e => { setProperty(e.target.value); setBuilding(""); setFloor(""); setArea(""); }}><option value="">All properties</option>{selectOptions(view.properties)}</select>
-      {!approvals && <><select aria-label="Task status" value={status} onChange={e => setStatus(e.target.value)}><option value="">All statuses</option>{[...statuses, "Overdue"].filter(s => view.session.role !== "client" || !["Rejected", "Correction Required"].includes(s)).map(s => <option key={s}>{s}</option>)}</select>
+      {!approvals && <><select aria-label="Task status" value={status} onChange={e => setStatus(e.target.value)}><option value="">All statuses</option>{[...statuses, "Overdue"].filter(s => !["Pending Approval", "Verified", "Rejected"].includes(s) && (view.session.role !== "client" || s !== "Correction Required")).map(s => <option key={s}>{s}</option>)}</select>
         {!worker && <>
           <select aria-label="Building filter" value={building} onChange={e => { setBuilding(e.target.value); setFloor(""); setArea(""); }}><option value="">All buildings</option>{[...new Set(view.areas.filter(a => !property || a.propertyId === property).map(a => a.building))].filter(Boolean).map(b => <option key={b}>{b}</option>)}</select>
           <select aria-label="Floor filter" value={floor} onChange={e => { setFloor(e.target.value); setArea(""); }}><option value="">All floors</option>{[...new Set(view.areas.filter(a => (!property || a.propertyId === property) && (!building || a.building === building)).map(a => a.floor))].filter(Boolean).map(f => <option key={f}>{f}</option>)}</select>
           <select aria-label="Cleaning area filter" value={area} onChange={e => setArea(e.target.value)}><option value="">All areas</option>{selectOptions(filteredAreas)}</select>
-          {view.session.role === "admin" && <select aria-label="Employee filter" value={employee} onChange={e => setEmployee(e.target.value)}><option value="">All workers</option>{selectOptions(view.employees)}</select>}
+          {view.employees.length > 0 && <select aria-label="Employee filter" value={employee} onChange={e => setEmployee(e.target.value)}><option value="">All workers</option>{selectOptions(view.employees)}</select>}
         </>}
       </>}
       <Button variant="ghost" size="sm" onClick={() => { setDay(""); setProperty(""); setStatus(""); setBuilding(""); setFloor(""); setArea(""); setEmployee(""); }}>Clear filters</Button>
@@ -198,12 +213,12 @@ export function Roster({ view, edit, action, onTask, busy }: { view: View; edit:
   const matching = view.tasks.filter(t => days.includes(dateKey(t.start)) && (!worker || worker === t.employeeId) && (!property || property === t.propertyId)).sort((a, b) => a.start.localeCompare(b.start));
   const schedules = view.schedules.filter(s => (!worker || worker === s.employeeId) && (!property || view.areas.find(a => a.id === s.areaId)?.propertyId === property));
   return <>
-    <PageHeading title={admin ? "Duty roster" : "My schedule"} description="Cleaning sessions and recurring assignments in Malaysia time." actions={admin && <><Button variant="outline" onClick={() => edit({ resource: "oneTime" })}><Plus size={17}/> One-time task</Button><Button onClick={() => edit({ resource: "schedule" })}><Plus size={18}/> New schedule</Button></>}/>
+    <PageHeading title={view.session.role === "worker" ? "My schedule" : "Duty roster"} description="Cleaning sessions and recurring assignments in Malaysia time." actions={admin && <><Button variant="outline" onClick={() => edit({ resource: "oneTime" })}><Plus size={17}/> One-time task</Button><Button onClick={() => edit({ resource: "schedule" })}><Plus size={18}/> New schedule</Button></>}/>
     <Panel title="Cleaning calendar"><div className="panel-body filters">
       <div className="segmented">{["Daily", "Weekly", "Calendar"].map(item => <button className={range === item ? "selected" : ""} key={item} onClick={() => setRange(item)}>{item}</button>)}</div>
       <input aria-label="Roster start date" type="date" value={day} onChange={e => { if (e.target.value) setDay(e.target.value); }}/>
       <select aria-label="Roster property" value={property} onChange={e => setProperty(e.target.value)}><option value="">All properties</option>{selectOptions(view.properties)}</select>
-      {admin && <select aria-label="Roster employee" value={worker} onChange={e => setWorker(e.target.value)}><option value="">All workers</option>{selectOptions(view.employees)}</select>}
+      {view.session.role !== "worker" && <select aria-label="Roster employee" value={worker} onChange={e => setWorker(e.target.value)}><option value="">All workers</option>{selectOptions(view.employees)}</select>}
     </div>
     {range === "Calendar" ? <div className="calendar panel-body">{days.map(current => <div key={current} className="calendar-day"><strong>{prettyDate(current, true).split(",")[0]} {current.slice(-2)}</strong>{matching.filter(t => dateKey(t.start) === current).map(t => <button key={t.id} onClick={() => onTask(t.id)}>{localTime(t.start)} {t.name}</button>)}</div>)}</div>
       : days.map(current => <div key={current}><div className="day-heading">{prettyDate(current, true)}</div><TaskRows tasks={matching.filter(t => dateKey(t.start) === current)} view={view} onTask={onTask}/></div>)}</Panel>

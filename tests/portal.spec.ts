@@ -11,7 +11,19 @@ test.beforeEach(async ({ page }) => {
   expect((await write(page, "reset", {})).status()).toBe(200);
 });
 
-test("create a roster, submit evidence as worker, approve it and view client evidence", async ({ page }) => {
+test("administrators and supervisors receive document expiry reminders", async ({ page }) => {
+  await page.goto("/?view=notifications");
+  const permit = page.getByRole("button", { name: /Work permit expiring.*Raj Kumar/ });
+  await expect(permit).toBeVisible();
+  await permit.click();
+  await expect(page.getByRole("heading", { name: "Raj Kumar" })).toBeVisible();
+  await switchRole(page, "supervisor");
+  await page.getByRole("navigation", { name: "Workspace navigation" }).getByRole("button", { name: /^Notifications/ }).click();
+  await expect(page.getByRole("button", { name: /Work permit expiring.*Raj Kumar/ })).toBeVisible();
+  await expect(page.getByText("DEMO-0003")).toHaveCount(0);
+});
+
+test("a worker completes a roster duty and the client sees progress immediately", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Operations overview" })).toBeVisible();
   await page.getByRole("button", { name: "New schedule" }).click();
@@ -29,56 +41,64 @@ test("create a roster, submit evidence as worker, approve it and view client evi
   await dialog.getByRole("button", { name: "Create schedule" }).click();
   await expect(dialog).toBeHidden();
   await switchRole(page, "worker");
-  await page.getByRole("heading", { name: "Morning lobby inspection" }).locator("..").getByRole("button", { name: "Open cleaning duty" }).click();
+  await page.getByRole("heading", { name: "Morning lobby inspection" }).locator("..").getByRole("button", { name: "Start job" }).click();
   await page.getByRole("button", { name: "Use sample photo" }).click();
   await page.getByRole("button", { name: "Begin cleaning" }).click();
   await page.getByRole("button", { name: "Use sample photo" }).click();
-  await page.getByRole("button", { name: "Submit for review" }).click();
-  await expect(page.getByRole("heading", { name: "Cleaning evidence" })).toBeVisible();
+  await page.getByRole("button", { name: "Send and finish" }).click();
+  await expect(page.getByRole("heading", { name: "Job done!" })).toBeVisible();
 
   await switchRole(page, "admin");
-  await page.getByRole("button", { name: /^Approvals/ }).click();
-  await page.getByRole("button", { name: /Morning lobby inspection/ }).click();
+  await page.getByRole("button", { name: "Cleaning tasks", exact: true }).click();
+  await page.getByRole("button", { name: /Morning lobby inspection.*Completed/ }).click();
   await expect(page.getByRole("img", { name: "Before evidence" })).toBeVisible();
-  await page.getByRole("button", { name: "Approve submission" }).click();
-  await expect(page.getByRole("heading", { name: "Review submission" })).toBeHidden();
+  await page.getByRole("button", { name: "Acknowledge evidence" }).click();
+  await expect(page.getByText("Acknowledged", { exact: true })).toBeVisible();
 
   await switchRole(page, "client");
   await page.getByRole("button", { name: "Cleaning tasks", exact: true }).click();
-  await page.getByRole("button", { name: /Morning lobby inspection.*Verified/ }).click();
-  await expect(page.getByRole("img", { name: "Before evidence" })).toBeVisible();
-  await expect(page.getByRole("img", { name: "After evidence" })).toBeVisible();
+  await page.getByRole("button", { name: /Morning lobby inspection.*Completed/ }).click();
+  await expect(page.getByRole("img", { name: "After evidence" })).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole("heading", { name: "Morning lobby inspection" })).toBeVisible();
 });
 
 test("mobile worker controls fit and use direct camera with browser-provided frames", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 320, height: 720 });
   await page.context().grantPermissions(["camera"]);
   await page.goto("/");
   await switchRole(page, "worker");
   await expect(page.getByRole("navigation", { name: "Worker navigation" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Your cleaning duties" })).toBeVisible();
-  await page.getByRole("button", { name: "Open cleaning duty" }).first().click();
-  await expect(page.getByRole("button", { name: "Begin cleaning" })).toBeDisabled();
-  await page.getByRole("button", { name: "Capture before photo" }).click();
+  await expect(page.getByRole("heading", { name: "Next job" })).toBeVisible();
+  await page.getByRole("button", { name: "Start job" }).first().click();
+  await expect(page.getByRole("button", { name: "Begin cleaning" })).toHaveCount(0);
+  const camera = page.getByRole("button", { name: "Take before photo" });
+  expect((await camera.boundingBox())!.height).toBeGreaterThanOrEqual(60);
+  await camera.click();
   await expect(page.getByLabel("Camera preview")).toBeVisible();
   await page.waitForFunction(() => !!document.querySelector("video")?.videoWidth);
   await page.getByRole("button", { name: "Take photo" }).click();
   await expect(page.getByRole("img", { name: "Captured evidence preview" })).toBeVisible();
   await page.getByRole("button", { name: "Begin cleaning" }).click();
-  await expect(page.getByRole("img", { name: "Before evidence" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "After photo" })).toBeVisible();
   await page.reload();
+  await expect(page.getByRole("heading", { name: "After photo" })).toBeVisible();
+  await page.getByText("Before photo saved", { exact: true }).click();
   await expect(page.getByRole("img", { name: "Before evidence" })).toBeVisible();
   await page.getByRole("button", { name: "Use sample photo" }).click();
-  await expect(page.getByRole("button", { name: "Submit for review" })).toBeEnabled();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  await page.getByRole("button", { name: "Submit for review" }).click();
+  await expect(page.getByRole("button", { name: "Send and finish" })).toBeEnabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.getByRole("button", { name: "Send and finish" }).click();
+  await expect(page.getByRole("heading", { name: "Job done!" })).toBeVisible();
+  await page.getByText("Job photos", { exact: true }).click();
   await expect(page.getByRole("img", { name: "Before evidence" })).toBeVisible();
   await expect.poll(() => page.getByRole("img", { name: "Before evidence" }).evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await page.getByRole("button", { name: "Next job" }).click();
+  await expect(page.getByRole("heading", { name: "Before photo" })).toBeVisible();
 });
 
 test("a corrective task resolves a client complaint across the three portals", async ({ page }) => {
+  await page.context().grantPermissions(["microphone"]);
   await page.goto("/");
   await switchRole(page, "client");
   await page.getByRole("button", { name: "Report an issue" }).click();
@@ -86,7 +106,12 @@ test("a corrective task resolves a client complaint across the three portals", a
   await form.getByRole("combobox", { name: "Property", exact: true }).selectOption("property-1");
   await form.getByRole("combobox", { name: "Cleaning area" }).selectOption("area-1-1");
   await form.getByRole("combobox", { name: "Complaint category" }).selectOption("Area not cleaned");
+  await form.getByRole("button", { name: "Record voice note" }).click();
+  const stop = form.getByRole("button", { name: "Stop recording" });
+  await expect(stop).toBeVisible();
   await form.getByRole("textbox", { name: "Describe the issue" }).fill("The lobby entrance still needs attention.");
+  await stop.click();
+  await expect(form.getByLabel("Preview voice note")).toBeVisible();
   await form.getByRole("button", { name: "Submit complaint" }).click();
   await expect(form).toBeHidden();
   await expect(page.getByRole("button", { name: /Area not cleaned.*Open/ })).toBeVisible();
@@ -94,23 +119,41 @@ test("a corrective task resolves a client complaint across the three portals", a
   await page.getByRole("navigation", { name: "Workspace navigation" }).getByRole("button", { name: "Complaints" }).click();
   await page.getByRole("button", { name: /Area not cleaned.*Open/ }).click();
   await expect(page.getByText("Assigned worker: Amir Hakim")).toBeVisible();
+  await expect(page.getByLabel("Client voice note")).toBeVisible();
+  await page.getByRole("button", { name: "Record voice note" }).click();
+  await expect(page.getByRole("button", { name: "Stop recording" })).toBeVisible();
+  await page.getByRole("textbox", { name: "Corrective instructions" }).fill("Clean the lobby entrance.");
+  await page.getByRole("button", { name: "Stop recording" }).click();
+  await expect(page.getByLabel("Preview voice note")).toBeVisible();
   await page.getByRole("button", { name: "Assign corrective task" }).click();
   await expect(page.getByRole("heading", { name: "Assign corrective cleaning" })).toBeHidden();
   await switchRole(page, "worker");
-  await page.getByRole("heading", { name: "Corrective cleaning · Area not cleaned" }).locator("..").getByRole("button", { name: "Open cleaning duty" }).click();
+  await page.getByRole("heading", { name: "Corrective cleaning · Area not cleaned" }).locator("..").getByRole("button", { name: "Start job" }).click();
+  const clientVoice = page.getByLabel("Client voice note");
+  const staffVoice = page.getByLabel("Staff voice note");
+  await expect(clientVoice).toBeVisible();
+  await expect(staffVoice).toBeVisible();
+  const audioPath = (await staffVoice.getAttribute("src"))!;
+  const range = await page.request.get(audioPath, { headers: { Range: "bytes=0-3" } });
+  expect(range.status()).toBe(206);
+  expect((await range.body()).byteLength).toBe(4);
+  await staffVoice.evaluate((player: HTMLAudioElement) => { player.preload = "metadata"; player.load(); });
+  await expect.poll(() => staffVoice.evaluate((player: HTMLAudioElement) => player.readyState)).toBeGreaterThan(0);
   await page.getByRole("button", { name: "Use sample photo" }).click();
   await page.getByRole("button", { name: "Begin cleaning" }).click();
   await page.getByRole("button", { name: "Use sample photo" }).click();
-  await page.getByRole("button", { name: "Submit for review" }).click();
-  await expect(page.getByRole("img", { name: "After evidence" })).toBeVisible();
-  await switchRole(page, "admin");
-  await page.getByRole("button", { name: /^Approvals/ }).click();
-  await page.getByRole("button", { name: /Corrective cleaning · Area not cleaned/ }).click();
-  await page.getByRole("button", { name: "Approve submission" }).click();
-  await expect(page.getByRole("heading", { name: "Review submission" })).toBeHidden();
+  await page.getByRole("button", { name: "Send and finish" }).click();
+  await expect(page.getByRole("heading", { name: "Job done!" })).toBeVisible();
+  await switchRole(page, "supervisor");
+  await page.getByRole("navigation", { name: "Workspace navigation" }).getByRole("button", { name: "Complaints" }).click();
+  await page.getByRole("button", { name: /Area not cleaned.*Awaiting Verification/ }).click();
+  await page.locator('select[name="status"]').selectOption("Resolved");
+  await page.getByRole("button", { name: "Save investigation" }).click();
+  await expect(page.getByText("Resolved", { exact: true }).first()).toBeVisible();
   await switchRole(page, "client");
   await page.getByRole("navigation", { name: "Workspace navigation" }).getByRole("button", { name: "Complaints" }).click();
   await expect(page.getByRole("button", { name: /Area not cleaned.*Resolved/ })).toBeVisible();
+  expect((await page.request.get(audioPath)).status()).toBe(404);
 });
 
 test("admin simulates expiry and the client retains the verified task", async ({ page }) => {
@@ -133,7 +176,7 @@ test("direct requests enforce role isolation and evidence ownership", async ({ p
   expect((await page.request.get("/api/operations/photo/" + rejectedEvidence)).status()).toBe(404);
   expect((await write(page, "complaint", { areaId: "area-3-1", category: "Area not cleaned", description: "Other client" })).status()).toBe(404);
   const state = await page.request.get("/api/operations/state").then(r => r.json());
-  expect(state.properties.map((p: { id: string }) => p.id)).toEqual(["property-1", "property-2"]);
+  expect(state.properties.every((p: { contractId: string }) => p.contractId === "contract-1")).toBe(true);
   expect(state.employees).toEqual([]);
   expect((await page.request.post("/api/operations/read", { headers: { Origin: "https://example.com" }, data: {} })).status()).toBe(403);
 });

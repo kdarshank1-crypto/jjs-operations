@@ -1,11 +1,11 @@
 import { Activity, BellRing, Building2, CalendarDays, CircleCheck, ClipboardList, Clock3, FileCheck2, FileText, LayoutGrid, ListChecks, MessageSquareWarning, Plus, Timer, TriangleAlert, UsersRound } from "lucide-react";
-import { dateKey, localTime, openComplaint, prettyDate, type View } from "@/lib/model";
-import { Badge, Empty, PageHeading, Panel, TaskRows, WorkerCards } from "./common";
+import { dateKey, isOpen, localTime, openComplaint, prettyDate, type View } from "@/lib/model";
+import { Badge, Empty, PageHeading, Panel, TaskRows } from "./common";
 import { Button } from "./ui/button";
 
 function Progress({ done, total }: { done: number; total: number }) {
   const value = total ? Math.round(done / total * 100) : 0;
-  return <div className="progress-track" role="progressbar" aria-label="Verified task completion" aria-valuenow={value} aria-valuemin={0} aria-valuemax={100}><span style={{ width: value + "%" }} /></div>;
+  return <div className="progress-track" role="progressbar" aria-label="Cleaning task completion" aria-valuenow={value} aria-valuemin={0} aria-valuemax={100}><span style={{ width: value + "%" }} /></div>;
 }
 type Props = {
   view: View; day: string; property: string; setDay: (value: string) => void; setProperty: (value: string) => void;
@@ -15,27 +15,20 @@ export function Dashboard({ view, day, property, setDay, setProperty, go, onTask
   const { session } = view;
   const today = dateKey(view.now);
   const tasks = view.tasks.filter(task => dateKey(task.start) === (day || today) && (!property || property === task.propertyId));
-  const verified = tasks.filter(task => task.status === "Verified");
-  const pending = tasks.filter(task => task.status === "Pending Approval");
+  const completed = tasks.filter(task => task.status === "Completed");
+  const flagged = tasks.filter(task => task.status === "Correction Required");
   const late = tasks.filter(task => task.overdue);
   const active = tasks.filter(task => task.status === "In Progress");
-  const due = tasks.filter(task => !["Verified", "Cancelled", "Pending Approval"].includes(task.status));
+  const due = tasks.filter(isOpen);
   const complaints = view.complaints.filter(c => (!property || property === c.propertyId) && openComplaint(c));
   const upcoming = tasks.filter(task => task.status === "Scheduled").sort((a, b) => a.start.localeCompare(b.start));
-  const focus = tasks.filter(task => ["Available", "In Progress", "Correction Required"].includes(task.status))
-    .sort((a, b) => Number(b.status === "In Progress") - Number(a.status === "In Progress"));
-  if (session.role === "worker") return <>
-    <PageHeading title={"Hello, " + session.name.split(" ")[0]} description={prettyDate(today, true) + " · Malaysia time"} actions={<Button variant="outline" onClick={() => go("schedule")}><CalendarDays size={17}/> My schedule</Button>}/>
-    <div className="worker-hero"><div><span className="hero-kicker">YOUR SHIFT</span><h2>Your cleaning duties</h2><p>{verified.length} verified · {due.length} outstanding{late.length ? " · " + late.length + " overdue" : ""}</p></div><ClipboardList size={44}/></div>
-    <Panel title="Ready to work" description="Start with a before photo, then capture the cleaned area."><WorkerCards tasks={focus} onTask={onTask}/></Panel>
-    <Panel title="Next upcoming duty" action={<Button variant="ghost" onClick={() => go("tasks")}>View all duties</Button>}><WorkerCards tasks={view.tasks.filter(task => task.status === "Scheduled" && task.start > view.now).sort((a, b) => a.start.localeCompare(b.start)).slice(0, 1)} onTask={onTask}/></Panel>
-    <Panel title="Submitted and verified"><TaskRows tasks={[...pending, ...verified]} view={view} onTask={onTask}/></Panel>
-  </>;
   const admin = session.role === "admin";
+  const supervisor = session.role === "supervisor";
+  const staff = admin || supervisor;
   const metrics = [
     { label: admin ? "Cleaning tasks" : "Scheduled duties", value: tasks.length, icon: ClipboardList, page: "tasks", filter: "", tone: "orange" },
-    { label: "Verified tasks", value: verified.length, icon: CircleCheck, page: "tasks", filter: "Verified", tone: "green" },
-    { label: admin ? "Pending approval" : "Awaiting verification", value: pending.length, icon: FileCheck2, page: admin ? "approvals" : "tasks", filter: "Pending Approval", tone: "amber" },
+    { label: "Completed duties", value: completed.length, icon: CircleCheck, page: "tasks", filter: "Completed", tone: "green" },
+    { label: staff ? "Flagged for correction" : "In progress", value: staff ? flagged.length : active.length, icon: FileCheck2, page: "tasks", filter: staff ? "Correction Required" : "In Progress", tone: "amber" },
     { label: "Overdue tasks", value: late.length, icon: Timer, page: "tasks", filter: "Overdue", tone: "red" },
   ];
   const quick = [
@@ -45,14 +38,14 @@ export function Dashboard({ view, day, property, setDay, setProperty, go, onTask
     { label: "In progress", value: active.length, icon: Activity, page: "tasks", filter: "In Progress" },
     { label: "Open complaints", value: complaints.length, icon: MessageSquareWarning, page: "complaints", filter: "Open issues" },
   ];
-  const percentage = tasks.length ? Math.round(verified.length / tasks.length * 100) : 0;
+  const percentage = tasks.length ? Math.round(completed.length / tasks.length * 100) : 0;
   return <>
-    <PageHeading title={admin ? "Operations overview" : "Cleaning overview"} description={admin ? "Monitor cleaning delivery, evidence and site activity in one place." : "Track cleaning progress and verified work across your contracted sites."}
-      actions={admin ? <Button onClick={createSchedule}><Plus size={18}/> New schedule</Button> : <Button onClick={() => go("complaints", "new")}><Plus size={18}/> Report an issue</Button>} />
+    <PageHeading title={admin ? "Operations overview" : supervisor ? "Supervisor overview" : "Cleaning overview"} description={admin ? "Monitor cleaning delivery, evidence and site activity in one place." : supervisor ? "Check evidence, flag cleaning issues and arrange cover." : "Track cleaning progress across your contracted sites."}
+      actions={admin ? <Button onClick={createSchedule}><Plus size={18}/> New schedule</Button> : supervisor ? <Button onClick={() => go("replacements")}>Arrange cover</Button> : <Button onClick={() => go("complaints", "new")}><Plus size={18}/> Report an issue</Button>} />
     <div className="dashboard-hero">
       <div className="hero-copy"><span className="hero-kicker"><span/> CLEANING OPERATIONS · MYT</span><h2>{day && day !== today ? "Cleaning progress" : "Today’s cleaning progress"}</h2>
-        <div className="hero-values"><strong>{percentage}%</strong><div><b>{verified.length} of {tasks.length} tasks verified</b><span>{pending.length} awaiting review · {late.length} overdue</span></div></div>
-        <Progress done={verified.length} total={tasks.length} />
+        <div className="hero-values"><strong>{percentage}%</strong><div><b>{completed.length} of {tasks.length} tasks completed</b><span>{staff ? flagged.length + " flagged · " : ""}{late.length} overdue</span></div></div>
+        <Progress done={completed.length} total={tasks.length} />
       </div>
       <div className="hero-picture" aria-hidden="true"/>
     </div>
@@ -65,12 +58,12 @@ export function Dashboard({ view, day, property, setDay, setProperty, go, onTask
     <div className="metrics">{metrics.map(({ icon: Icon, ...metric }) => <button key={metric.label} className="metric" onClick={() => go(metric.page, metric.filter)}><span className={"metric-icon " + metric.tone}><Icon size={19}/></span><span className="metric-value">{metric.value}</span><span className="metric-label">{metric.label}</span></button>)}</div>
     {admin && <div className="quick-grid">{quick.map(({ icon: Icon, ...metric }) => <button className="quick-item" key={metric.label} onClick={() => go(metric.page, metric.filter)}><Icon size={17}/><span>{metric.label}</span><strong>{metric.value}</strong></button>)}</div>}
     <div className="dashboard-grid">
-      <Panel title="Property performance" description="Verified cleaning tasks by contracted site" action={<Button variant="ghost" size="sm" onClick={() => go(admin ? "properties" : "tasks")}><LayoutGrid size={16}/> {admin ? "Properties" : "View tasks"}</Button>}>
+      <Panel title="Property performance" description="Completed cleaning tasks by contracted site" action={<Button variant="ghost" size="sm" onClick={() => go(admin ? "properties" : "tasks")}><LayoutGrid size={16}/> {admin ? "Properties" : "View tasks"}</Button>}>
         <div className="performance">{view.properties.filter(p => !property || p.id === property).map((p, i) => {
           const site = tasks.filter(task => task.propertyId === p.id);
-          const done = site.filter(task => task.status === "Verified").length;
+          const done = site.filter(task => task.status === "Completed").length;
           return <button key={p.id} className="property-progress" onClick={() => { setProperty(p.id); go("tasks"); }}>
-            <span className={"site-icon site-" + i}><Building2 size={18}/></span><span><strong>{p.name}</strong><small>{done} of {site.length} verified</small></span><Progress done={done} total={site.length}/><b>{site.length ? Math.round(done / site.length * 100) : 0}%</b>
+            <span className={"site-icon site-" + i}><Building2 size={18}/></span><span><strong>{p.name}</strong><small>{done} of {site.length} completed</small></span><Progress done={done} total={site.length}/><b>{site.length ? Math.round(done / site.length * 100) : 0}%</b>
           </button>;
         })}</div>
       </Panel>
@@ -83,7 +76,7 @@ export function Dashboard({ view, day, property, setDay, setProperty, go, onTask
       </Panel>
     </div>
     <div className="dashboard-grid">
-      <Panel title={admin ? "Recently submitted" : "Verified cleaning"} action={<Button size="sm" variant="ghost" onClick={() => go(admin ? "approvals" : "tasks", admin ? "" : "Verified")}>{admin ? "Approval queue" : "Cleaning history"}</Button>}><TaskRows tasks={(admin ? pending : verified).slice(0, 5)} view={view} onTask={onTask}/></Panel>
+      <Panel title={staff ? "Recently completed" : "Completed cleaning"} action={<Button size="sm" variant="ghost" onClick={() => go("tasks", "Completed")}>Cleaning history</Button>}><TaskRows tasks={completed.slice(0, 5)} view={view} onTask={onTask}/></Panel>
       <Panel title={admin ? "Upcoming duties" : "Outstanding duties"} action={<Button size="sm" variant="ghost" onClick={() => go(admin ? "schedule" : "tasks")}><Clock3 size={16}/> {admin ? "Duty roster" : "View schedule"}</Button>}><TaskRows tasks={(admin ? upcoming : due).slice(0, 5)} view={view} onTask={onTask}/></Panel>
     </div>
   </>;

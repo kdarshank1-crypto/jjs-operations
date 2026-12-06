@@ -1,4 +1,4 @@
-import { CalendarDays, CircleHelp, ClipboardList, ImageOff, MapPin, ShieldCheck } from "lucide-react";
+import { ArrowRight, CircleHelp, ClipboardList, Clock3, ImageOff, MapPin, Play, RotateCcw, ShieldCheck } from "lucide-react";
 import Image from "next/image";
 import { expiredMessage, localTime, prettyDate, type Photo, type Task, type View } from "@/lib/model";
 import { en } from "@/lib/messages";
@@ -14,10 +14,10 @@ export function Portrait({ photo, name }: { photo?: string; name: string }) {
   return photo ? <Image className="portrait" unoptimized src={photo} width={74} height={74} alt={"Profile photograph of " + name}/> : <span className="avatar portrait" aria-hidden="true">{name.split(" ").map(part => part[0]).join("").slice(0, 2)}</span>;
 }
 export function Badge({ status }: { status: string }) {
-  const color = status.endsWith(" min late") || status === "Late" ? "amber" : ["Verified", "Active", "Resolved", "On time", "Present"].includes(status) ? "green"
+  const color = status.endsWith(" min late") || status === "Late" ? "amber" : ["Completed", "Done", "Verified", "Acknowledged", "Active", "Resolved", "On time", "Present"].includes(status) ? "green"
     : ["Overdue", "Rejected", "Open", "Cancelled", "Inactive"].includes(status) ? "red"
-      : ["Pending Approval", "Correction Required", "Assigned", "Awaiting Verification", "Under Review"].includes(status) ? "amber"
-        : ["In Progress", "Available"].includes(status) ? "blue" : "neutral";
+      : ["Pending Approval", "Fix needed", "Correction Required", "Assigned", "Awaiting Verification", "Under Review"].includes(status) ? "amber"
+        : ["In Progress", "Ready", "Available"].includes(status) ? "blue" : "neutral";
   return <span className={"badge " + color}><i />{status}</span>;
 }
 export function Empty({ title, text }: { title: string; text?: string }) {
@@ -40,22 +40,26 @@ export function Panel({ title, description, action, children }: { title: string;
 }
 export function TaskRows({ tasks, view, onTask }: { tasks: Task[]; view: View; onTask: (id: string) => void }) {
   if (!tasks.length) return <Empty title="No cleaning tasks found" text="Try a different date or filter." />;
-  return <div className="task-list">{tasks.map(task => <button className="record-row task-row" key={task.id} onClick={() => onTask(task.id)}>
+  return <div className="task-list">{tasks.map(task => <button type="button" className="record-row task-row" key={task.id} onClick={() => onTask(task.id)}>
     <span className="record-icon"><ClipboardList size={17} /></span>
-    <span className="record-main"><strong>{task.name}</strong><small>{task.location}{view.session.role === "admin" && task.employeeId ? " · " + (view.employees.find(e => e.id === task.employeeId)?.name ?? "") : ""}</small></span>
+    <span className="record-main"><strong>{task.name}</strong><small>{task.location}{["admin", "supervisor"].includes(view.session.role) && task.employeeId ? " · " + (view.employees.find(e => e.id === task.employeeId)?.name ?? "") : ""}</small></span>
     <span className="record-time">{localTime(task.start)} – {localTime(task.end)}</span>
-    {task.status === "Pending Approval" && view.session.role === "client" ? <span className="badge amber">{en.pending}</span> : <Badge status={task.overdue ? "Overdue" : task.status} />}
+    <Badge status={task.overdue ? "Overdue" : task.status} />
   </button>)}</div>;
 }
 export function WorkerCards({ tasks, onTask }: { tasks: Task[]; onTask: (id: string) => void }) {
-  if (!tasks.length) return <Empty title="No duties in this view" text="Check your schedule for upcoming work." />;
-  return <div className="worker-cards">{tasks.map(task => <article className="worker-task" key={task.id}>
-    <div className="spread"><span className="record-icon"><ClipboardList size={18} /></span><Badge status={task.overdue ? "Overdue" : task.status} /></div>
-    <h3>{task.name}</h3><p><MapPin size={16}/>{[task.location, task.building, task.floor, task.areaName].filter(Boolean).join(" · ")}</p>
-    <p><CalendarDays size={16}/>{prettyDate(task.start)} · {localTime(task.start)}–{localTime(task.end)} MYT</p>
-    <p className="card-instructions">{task.instructions}</p>
-    <Button variant={["Available", "In Progress", "Correction Required", "Rejected"].includes(task.status) ? "default" : "outline"} onClick={() => onTask(task.id)}>{task.status === "In Progress" ? "Continue cleaning" : task.feedback ? "Review correction" : task.status === "Available" ? "Open cleaning duty" : "View duty"}</Button>
-  </article>)}</div>;
+  if (!tasks.length) return <Empty title="No jobs here"/>;
+  return <div className="worker-cards">{tasks.map(task => {
+    const fix = task.status === "Correction Required" || task.status === "Rejected";
+    const canStart = fix || task.status === "Available" || task.status === "In Progress";
+    const Icon = fix ? RotateCcw : canStart ? Play : ArrowRight;
+    return <article className="worker-task" key={task.id}>
+      <div className="spread"><span className="record-icon"><ClipboardList size={22} aria-hidden="true"/></span><Badge status={fix ? "Fix needed" : task.overdue ? "Overdue" : task.status === "Available" ? "Ready" : task.status === "Completed" ? "Done" : task.status}/></div>
+      <h3>{task.name}</h3><p><MapPin size={18} aria-hidden="true"/>{[task.location, task.building, task.floor].filter(Boolean).join(" · ")}</p>
+      <p><Clock3 size={18} aria-hidden="true"/>{prettyDate(task.start)} · {localTime(task.start)}–{localTime(task.end)}</p>
+      <Button className="worker-action" variant={canStart ? "default" : "outline"} onClick={() => onTask(task.id)}><Icon aria-hidden="true"/>{fix ? "Fix job" : task.status === "In Progress" ? "Continue job" : canStart ? "Start job" : "View job"}</Button>
+    </article>;
+  })}</div>;
 }
 export function Privacy({ sensitive = false }: { sensitive?: boolean }) {
   return <aside className="callout"><ShieldCheck size={19} /><div><strong>Photography privacy</strong><p>{sensitive ? en.sensitive + " " : ""}{en.privacy}</p></div></aside>;

@@ -34,7 +34,9 @@ Build using `npm run build` and use the Next.js preset on a private staging depl
 
 | Endpoint | Suggested trigger | Purpose |
 | --- | --- | --- |
-| `/api/jobs/roster` | Every minute | Materialize recurring sessions, update overdue tasks, enqueue and deliver reminders |
+| `/api/jobs/roster` | Every minute | Materialize recurring sessions, update overdue tasks, and enqueue and deliver duty and document reminders |
 | `/api/jobs/retention` | Daily at 16:05 UTC, then retry periodically | Process eligible evidence after 00:00 MYT and recover failed deletions |
+
+Provision active admin and supervisor profiles to receive expiry reminders. In Supabase, store the live expiry dates in `employee_document_expiries` with the linked employee, document type, and expiry date. The scheduler issues one notice per recipient and document expiry, using Malaysia calendar dates. The hosted demo keeps its fictional dates in the browser.
 
 Vercel plan limits may restrict frequency. Configure Vercel Cron if the chosen plan permits the intended interval, or use a private external scheduler. The scheduler must support batch retries and should monitor 503 responses. Retention processes bounded batches, so add runs if more than 40 photos can expire during one scheduled run. Align the batch limit and frequency with real volume and operational policy. [Vercel Cron limits](https://vercel.com/docs/cron-jobs/usage-and-pricing)

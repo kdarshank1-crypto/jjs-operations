@@ -67,7 +67,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ job:
     if (job === "roster") {
       const { data, error } = await db.rpc("run_roster_tick");
       if (error) throw error;
-      return privateJson({ roster: data, push: await deliver(db) });
+      const reminders = await db.rpc("enqueue_document_expiry_reminders");
+      if (reminders.error) throw reminders.error;
+      return privateJson({ roster: data, documentReminders: reminders.data, push: await deliver(db) });
     }
     if (job === "retention") {
       const rows = await deleteEvidence(db);
